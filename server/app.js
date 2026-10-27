@@ -15,7 +15,9 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
 
 // trustProxy: behind a hosting proxy (Render) that sets X-Forwarded-For / X-Forwarded-Proto.
-export function createApp({ dataDir, dbFile, password = null, trustProxy = false } = {}) {
+// onWrite: called after each successful request that may have changed data (cloud sync).
+// cloudStatus: returns the cloud sync state shown in the sidebar, or null when not used.
+export function createApp({ dataDir, dbFile, password = null, trustProxy = false, onWrite = null, cloudStatus = null } = {}) {
   const db = openDb(dbFile || join(dataDir, 'taksa.db'));
   const backupDir = join(dataDir, 'backups');
   const svc = createServices(db);
@@ -47,7 +49,7 @@ export function createApp({ dataDir, dbFile, password = null, trustProxy = false
   const id = (p) => { const n = Number(p.id); if (!Number.isInteger(n) || n <= 0) throw new HttpError(400, 'Invalid id'); return n; };
 
   // ---------------- meta
-  route('GET', '/api/meta', () => ({ today: today(), entities: Object.fromEntries(Object.entries(ENTITY_SPECS).map(([k, v]) => [k, { label: v.label, archive: v.archive, fields: v.fields }])), tables: TABLES, auth: !!password }));
+  route('GET', '/api/meta', () => ({ today: today(), entities: Object.fromEntries(Object.entries(ENTITY_SPECS).map(([k, v]) => [k, { label: v.label, archive: v.archive, fields: v.fields }])), tables: TABLES, auth: !!password, cloud: cloudStatus ? cloudStatus() : null }));
   route('GET', '/api/settings', () => svc.getSettings());
   route('PUT', '/api/settings', ({ body }) => svc.saveSettings(body.settings ?? body, body.note));
 
@@ -227,6 +229,7 @@ export function createApp({ dataDir, dbFile, password = null, trustProxy = false
         const body = ['POST', 'PUT', 'DELETE'].includes(req.method) ? await readBody(req, path === '/api/restore' || path === '/api/backup/verify' ? 200_000_000 : 20_000_000) : {};
         const query = Object.fromEntries(url.searchParams);
         const out = await r.handler({ params, body, query, req });
+        if (req.method !== 'GET' && onWrite) onWrite();
         if (out && out.__file) {
           res.writeHead(200, { 'Content-Type': out.type, 'Content-Disposition': `attachment; filename="${out.name}"`, 'Cache-Control': 'no-store' });
           return res.end(out.data);

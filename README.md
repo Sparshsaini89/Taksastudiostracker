@@ -36,34 +36,72 @@ Every sample record is named "DEMO …". Remove them all from the same screen
 
 On Windows `cmd`, set variables first: `set TAKSA_PASSWORD=...` then `npm start`.
 
-## Deploy online (Render)
-The app needs a server that stays on and a disk that keeps the database, so it runs on
-[Render](https://render.com) with a persistent disk, not on Vercel (Vercel's file system is wiped between requests).
-The included [`render.yaml`](render.yaml) sets everything up.
+## Deploy online for free (Render + Turso)
+Render's free plan runs the app but has no disk: its files are wiped whenever it restarts, redeploys,
+or sleeps after 15 minutes without visitors. So the app keeps a copy of its database in a free
+[Turso](https://turso.tech) database. A few seconds after every change it uploads the latest copy, and on start-up it
+downloads it again. Neither service needs a payment card on the free plan.
+(Vercel isn't suitable: it doesn't run a server that stays on.)
 
-1. Sign in to Render with GitHub. Choose **New → Blueprint** and pick this repository.
-2. When asked for `TAKSA_PASSWORD`, enter a strong password (at least 12 characters). This is the sign-in password for the app.
-3. Click **Apply**. Render builds the app and gives you a link like `https://taksa-studios.onrender.com`.
+**1. Create the Turso database**
+1. Sign up at [turso.tech](https://turso.tech) (you can use GitHub).
+2. Create a database, for example `taksa`, in the region closest to you (e.g. Mumbai).
+3. On the database page, copy the **URL** (`libsql://taksa-<your-name>.turso.io`).
+4. Create a **token** with read and write access and no expiry. Copy it now, because it is shown only once.
 
-What the Blueprint creates:
-- A **Starter** web service in Singapore (a paid plan; a disk can't be attached to a free instance).
-- A 1 GB disk at `/var/data` that holds `taksa.db` and `backups/`. It survives restarts and redeploys.
-- A health check at `/healthz`.
+**2. Create the Render web service**
+1. Sign in to [render.com](https://render.com) with GitHub. Choose **New → Web Service** and pick this repository.
+2. Set these values:
+   - **Language:** Node
+   - **Build command:** `npm install`
+   - **Start command:** `npm start`
+   - **Instance type:** Free
+3. Under **Environment variables**, add:
 
-Notes:
-- Every push to `main` redeploys automatically. Your data stays on the disk. You are signed out after each deploy.
-- The app won't start online without a password of at least 12 characters. Ten wrong attempts from one address
+   | Key | Value |
+   |---|---|
+   | `NODE_VERSION` | `24` |
+   | `HOST` | `0.0.0.0` |
+   | `TAKSA_PASSWORD` | your sign-in password, at least 12 characters |
+   | `TURSO_DATABASE_URL` | the Turso URL from step 1 |
+   | `TURSO_AUTH_TOKEN` | the Turso token from step 1 |
+4. Optionally, under **Advanced**, set the **Health check path** to `/healthz`.
+5. Click **Deploy**. You get a link like `https://taksa-studios.onrender.com`.
+
+You can use **New → Blueprint** instead: the included [`render.yaml`](render.yaml) contains the same settings
+and asks for the three secret values.
+
+**How it behaves**
+- **Waking up:** after 15 minutes without visitors the app sleeps. The next visit takes about a minute while it
+  wakes up and loads your data.
+- **Cloud save status:** the bottom of the sidebar shows *Saved to cloud hh:mm*. If it says *Cloud save failing*,
+  download a backup straight away (*Settings → Backup & data*).
+- **When changes could be lost:** changes are uploaded about 3 seconds after you save, and again before the app
+  sleeps or redeploys. Only a crash within those few seconds could lose the latest change.
+- **Safe start-up:** if Turso can't be reached, the app refuses to start rather than starting empty. Render retries
+  automatically. Turso keeps the current copy and the one before it.
+- **Backups:** *Save backup on this computer* writes to the server's temporary files, which are wiped on Render.
+  Use **Download backup** instead, and keep the file on your computer or in cloud storage.
+- **Moving your local data online:** on your computer, use *Download backup*. Then, on the hosted app, use *Restore*
+  and choose that file.
+- **Redeploys and passwords:** every push to `main` redeploys automatically, and you are signed out. To change the password, edit
+  `TAKSA_PASSWORD` in the service's **Environment** tab.
+- **Sign-in protection:** the app won't start online without a password of at least 12 characters. Ten wrong attempts from one address
   lock that address out for 15 minutes. Sessions last 30 days, and the cookie is HTTPS-only.
-- Render takes daily snapshots of the disk. Still use *Settings → Download backup* regularly and keep the file elsewhere.
-- To move your local data online, download a backup on your computer, then restore it on the hosted app.
-- To change the password, edit `TAKSA_PASSWORD` under the service's **Environment** tab. The app restarts and everyone is signed out.
+- **Free plan limits:** Render gives 750 free hours a month, which is enough for one app. Turso's free plan includes
+  5 GB of storage. Each save writes the whole database (usually well under 1 MB), so it stays far inside the
+  10 million monthly row-write limit.
+
+**Paid option:** to use a Render persistent disk instead of Turso, choose a paid instance, attach a disk at
+`/var/data`, set `TAKSA_DATA_DIR=/var/data`, and leave out the Turso variables.
 
 ## Run the tests
 ```bash
 npm test
 ```
-42 automated tests: 26 check calculations against hand-worked examples, 13 run the
-acceptance criteria end to end through the API with a real database on disk, and 3 check password protection.
+47 automated tests: 26 check calculations against hand-worked examples, 13 run the
+acceptance criteria end to end through the API with a real database on disk, 3 check password protection,
+and 5 check the cloud copy (save, restart on an empty disk, failed uploads, damaged copies).
 
 ```
 ✔ 1. two products with different cost structures saved independently
@@ -78,7 +116,7 @@ acceptance criteria end to end through the API with a real database on disk, and
 ✔ orders: revenue only when recognized, stock + COGS, returns
 ✔ scenario is kept separate until explicitly applied
 ✔ demo data loads, is labelled, and can be removed
-ℹ tests 42 · pass 42 · fail 0
+ℹ tests 47 · pass 47 · fail 0
 ```
 Acceptance criterion 10 ("all calculations tested against manually verified examples") is covered by
 `tests/calc.test.js`. The hand calculations are in its comments and in [docs/CALCULATIONS.md](docs/CALCULATIONS.md).
@@ -135,11 +173,12 @@ server/db.js            SQLite access + transactions (node:sqlite)
 server/services.js      validation, persistence, versioning, inventory/production/orders, audit
 server/analytics.js     dashboard, alerts, reports, global search
 server/exporter.js      CSV, .xlsx writer, backup/restore, integrity checks
+server/cloudstore.js    cloud copy of the database in Turso (for hosts without a disk)
 server/demo.js          base configuration + removable demo data
 server/app.js           HTTP routes, static files, security
 public/                 user interface (plain ES modules, no build step)
-tests/                  calc.test.js (formulas), acceptance.test.js (end to end), auth.test.js (sign-in)
-render.yaml             Render deploy config (web service + persistent disk)
+tests/                  calc.test.js (formulas), acceptance.test.js (end to end), auth.test.js (sign-in), cloud.test.js
+render.yaml             Render deploy config (free web service)
 docs/CALCULATIONS.md    every formula with worked examples
 ```
 

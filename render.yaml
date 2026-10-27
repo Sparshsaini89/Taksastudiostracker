@@ -1,10 +1,11 @@
-# Render Blueprint: Dashboard → New → Blueprint → pick this repo.
-# A persistent disk needs a paid instance (Starter or above); free instances lose files on restart.
+# Render Blueprint (free plan): Dashboard → New → Blueprint → pick this repo.
+# Free instances have no disk, so the data is kept in a free Turso database
+# (see README → Deploy online). The app refuses to start without it.
 services:
   - type: web
     name: taksa-studios
     runtime: node
-    plan: starter
+    plan: free
     region: singapore
     buildCommand: npm install
     startCommand: npm start
@@ -14,11 +15,9 @@ services:
         value: "24"
       - key: HOST
         value: 0.0.0.0
-      - key: TAKSA_DATA_DIR
-        value: /var/data
       - key: TAKSA_PASSWORD
-        sync: false # Render asks for it when you create the Blueprint; at least 12 characters
-    disk:
-      name: taksa-data
-      mountPath: /var/data
-      sizeGB: 1
+        sync: false # at least 12 characters
+      - key: TURSO_DATABASE_URL
+        sync: false # libsql://<db>-<org>.turso.io
+      - key: TURSO_AUTH_TOKEN
+        sync: false

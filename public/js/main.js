@@ -59,6 +59,17 @@ const refreshChrome = debounce(async () => {
     if (settings.business.logo) logo.src = settings.business.logo;
     const foot = document.getElementById('sidebar-foot');
     foot.textContent = `Currency ₹ INR · costing ${settings.inventory.costingMethod === 'fifo' ? 'FIFO' : 'weighted average'}`;
+    if (meta.cloud) {
+      const c = meta.cloud;
+      const line = document.createElement('span');
+      line.className = c.lastError ? 'neg' : 'muted';
+      line.textContent = c.lastError ? 'Cloud save failing. Download a backup.'
+        : c.pending ? 'Saving to cloud…'
+        : c.lastSavedAt ? `Saved to cloud ${new Date(c.lastSavedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : 'Cloud copy loaded';
+      if (c.lastError) line.title = c.lastError;
+      foot.append(document.createElement('br'), line);
+      if (c.pending) setTimeout(refreshChrome, 4000);
+    }
     if (meta.auth) {
       const out = document.createElement('button');
       out.type = 'button'; out.className = 'btn-sm'; out.textContent = 'Sign out';
