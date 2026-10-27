@@ -32,16 +32,38 @@ Every sample record is named "DEMO …". Remove them all from the same screen
 | Port | `PORT=5000 npm start` or `--port 5000` | 4317 |
 | Data folder | `TAKSA_DATA_DIR=D:\taksa-data npm start` or `--data <folder>` | `./data` |
 | Password | `TAKSA_PASSWORD=yourpassword npm start` | none |
-| Network access | `HOST=0.0.0.0` (only together with a password) | this computer only |
+| Network access | `HOST=0.0.0.0` (requires a password of at least 12 characters) | this computer only |
 
 On Windows `cmd`, set variables first: `set TAKSA_PASSWORD=...` then `npm start`.
+
+## Deploy online (Render)
+The app needs a server that stays on and a disk that keeps the database, so it runs on
+[Render](https://render.com) with a persistent disk, not on Vercel (Vercel's file system is wiped between requests).
+The included [`render.yaml`](render.yaml) sets everything up.
+
+1. Sign in to Render with GitHub. Choose **New → Blueprint** and pick this repository.
+2. When asked for `TAKSA_PASSWORD`, enter a strong password (at least 12 characters). This is the sign-in password for the app.
+3. Click **Apply**. Render builds the app and gives you a link like `https://taksa-studios.onrender.com`.
+
+What the Blueprint creates:
+- A **Starter** web service in Singapore (a paid plan; a disk can't be attached to a free instance).
+- A 1 GB disk at `/var/data` that holds `taksa.db` and `backups/`. It survives restarts and redeploys.
+- A health check at `/healthz`.
+
+Notes:
+- Every push to `main` redeploys automatically. Your data stays on the disk. You are signed out after each deploy.
+- The app won't start online without a password of at least 12 characters. Ten wrong attempts from one address
+  lock that address out for 15 minutes. Sessions last 30 days, and the cookie is HTTPS-only.
+- Render takes daily snapshots of the disk. Still use *Settings → Download backup* regularly and keep the file elsewhere.
+- To move your local data online, download a backup on your computer, then restore it on the hosted app.
+- To change the password, edit `TAKSA_PASSWORD` under the service's **Environment** tab. The app restarts and everyone is signed out.
 
 ## Run the tests
 ```bash
 npm test
 ```
-39 automated tests: 26 check calculations against hand-worked examples, and 13 run the
-acceptance criteria end to end through the API with a real database on disk.
+42 automated tests: 26 check calculations against hand-worked examples, 13 run the
+acceptance criteria end to end through the API with a real database on disk, and 3 check password protection.
 
 ```
 ✔ 1. two products with different cost structures saved independently
@@ -56,7 +78,7 @@ acceptance criteria end to end through the API with a real database on disk.
 ✔ orders: revenue only when recognized, stock + COGS, returns
 ✔ scenario is kept separate until explicitly applied
 ✔ demo data loads, is labelled, and can be removed
-ℹ tests 39 · pass 39 · fail 0
+ℹ tests 42 · pass 42 · fail 0
 ```
 Acceptance criterion 10 ("all calculations tested against manually verified examples") is covered by
 `tests/calc.test.js`. The hand calculations are in its comments and in [docs/CALCULATIONS.md](docs/CALCULATIONS.md).
@@ -116,7 +138,8 @@ server/exporter.js      CSV, .xlsx writer, backup/restore, integrity checks
 server/demo.js          base configuration + removable demo data
 server/app.js           HTTP routes, static files, security
 public/                 user interface (plain ES modules, no build step)
-tests/                  calc.test.js (formulas) + acceptance.test.js (end to end)
+tests/                  calc.test.js (formulas), acceptance.test.js (end to end), auth.test.js (sign-in)
+render.yaml             Render deploy config (web service + persistent disk)
 docs/CALCULATIONS.md    every formula with worked examples
 ```
 

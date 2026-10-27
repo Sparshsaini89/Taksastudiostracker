@@ -45,7 +45,7 @@ export const rerender = () => route();
 
 const refreshChrome = debounce(async () => {
   try {
-    const [alerts, demo, settings] = await Promise.all([GET('/api/alerts'), GET('/api/demo'), store.settings()]);
+    const [alerts, demo, settings, meta] = await Promise.all([GET('/api/alerts'), GET('/api/demo'), store.settings(), GET('/api/meta')]);
     const pill = document.getElementById('alert-pill');
     const warn = alerts.filter((a) => a.severity === 'warning').length;
     pill.hidden = alerts.length === 0;
@@ -57,7 +57,14 @@ const refreshChrome = debounce(async () => {
     logo.hidden = !settings.business.logo;
     document.getElementById('brand-mark').hidden = !!settings.business.logo;
     if (settings.business.logo) logo.src = settings.business.logo;
-    document.getElementById('sidebar-foot').textContent = `Currency ₹ INR · costing ${settings.inventory.costingMethod === 'fifo' ? 'FIFO' : 'weighted average'}`;
+    const foot = document.getElementById('sidebar-foot');
+    foot.textContent = `Currency ₹ INR · costing ${settings.inventory.costingMethod === 'fifo' ? 'FIFO' : 'weighted average'}`;
+    if (meta.auth) {
+      const out = document.createElement('button');
+      out.type = 'button'; out.className = 'btn-sm'; out.textContent = 'Sign out';
+      out.addEventListener('click', async () => { try { await POST('/api/logout', {}); } finally { invalidate(); window.dispatchEvent(new CustomEvent('taksa:login')); } });
+      foot.append(document.createElement('br'), out);
+    }
   } catch { /* chrome is best-effort */ }
 }, 150);
 

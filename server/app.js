@@ -14,7 +14,8 @@ import { computeCostSheet } from '../shared/calc.js';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
 
-export function createApp({ dataDir, dbFile, password = null } = {}) {
+// trustProxy: behind a hosting proxy (Render) that sets X-Forwarded-For / X-Forwarded-Proto.
+export function createApp({ dataDir, dbFile, password = null, trustProxy = false } = {}) {
   const db = openDb(dbFile || join(dataDir, 'taksa.db'));
   const backupDir = join(dataDir, 'backups');
   const svc = createServices(db);
@@ -23,6 +24,19 @@ export function createApp({ dataDir, dbFile, password = null } = {}) {
 
   const sessions = new Set();
   const pwHash = password ? createHash('sha256').update(password).digest() : null;
+  // Failed sign-ins: at most 10 per client and 100 overall in any 15 minutes.
+  const LOCK_MS = 15 * 60_000;
+  const failures = new Map();
+  let allFailures = [];
+  const clientIp = (req) => (trustProxy && String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()) || req.socket.remoteAddress || '?';
+  const isHttps = (req) => trustProxy && req.headers['x-forwarded-proto'] === 'https';
+  const recentFailures = (ip) => {
+    const cutoff = Date.now() - LOCK_MS;
+    allFailures = allFailures.filter((t) => t > cutoff);
+    const mine = (failures.get(ip) || []).filter((t) => t > cutoff);
+    if (mine.length) failures.set(ip, mine); else failures.delete(ip);
+    return { mine: mine.length, all: allFailures.length };
+  };
 
   const routes = [];
   const route = (method, pattern, handler) => {
@@ -157,6 +171,7 @@ export function createApp({ dataDir, dbFile, password = null } = {}) {
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    if (isHttps(res.req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   }
   function readBody(req, limit) {
     return new Promise((resolve, reject) => {
@@ -176,6 +191,7 @@ export function createApp({ dataDir, dbFile, password = null } = {}) {
     const url = new URL(req.url, 'http://localhost');
     const path = decodeURIComponent(url.pathname);
     try {
+      if (path === '/healthz') return send(res, 200, { ok: true });
       if (path.startsWith('/api/')) {
         if (password && path !== '/api/login') {
           const t = cookieToken(req);
@@ -183,12 +199,26 @@ export function createApp({ dataDir, dbFile, password = null } = {}) {
         }
         if (req.method !== 'GET' && req.headers['x-requested-with'] !== 'taksa') throw new HttpError(403, 'Missing request header.');
         if (path === '/api/login' && req.method === 'POST') {
+          const ip = clientIp(req);
+          const recent = recentFailures(ip);
+          if (recent.mine >= 10 || recent.all >= 100) throw new HttpError(429, 'Too many incorrect attempts. Try again in 15 minutes.');
           const body = await readBody(req, 10_000);
           const ok = password && timingSafeEqual(createHash('sha256').update(String(body.password || '')).digest(), pwHash);
-          if (!ok) { await new Promise((r) => setTimeout(r, 600)); throw new HttpError(401, 'Incorrect password.'); }
+          if (!ok) {
+            const t = Date.now();
+            failures.set(ip, [...(failures.get(ip) || []), t]);
+            allFailures.push(t);
+            await new Promise((r) => setTimeout(r, 600));
+            throw new HttpError(401, 'Incorrect password.');
+          }
+          failures.delete(ip);
           const tok = randomBytes(32).toString('hex');
           sessions.add(tok);
-          return send(res, 200, { ok: true }, { 'Set-Cookie': `taksa_session=${tok}; HttpOnly; SameSite=Strict; Path=/` });
+          return send(res, 200, { ok: true }, { 'Set-Cookie': `taksa_session=${tok}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000${isHttps(req) ? '; Secure' : ''}` });
+        }
+        if (path === '/api/logout' && req.method === 'POST') {
+          sessions.delete(cookieToken(req));
+          return send(res, 200, { ok: true }, { 'Set-Cookie': `taksa_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${isHttps(req) ? '; Secure' : ''}` });
         }
         const r = routes.find((x) => x.method === req.method && x.re.test(path));
         if (!r) throw new HttpError(404, 'Not found');
