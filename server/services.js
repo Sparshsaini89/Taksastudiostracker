@@ -14,6 +14,10 @@ const bad = (message, errors) => new HttpError(400, message, errors ? { errors }
 const notFound = (what) => new HttpError(404, `${what} not found`);
 
 export const PRODUCT_STATUSES = ['designing', 'testing', 'ready', 'active', 'archived'];
+export const ORDER_STATUSES = ['pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled', 'returned'];
+import { FAMILIES, FINISHES } from './filament-colours.js';
+const RESERVING = ['confirmed', 'processing'];   // stock is held for these, not yet deducted
+const SHIPPED = ['shipped', 'delivered', 'returned'];
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export const DEFAULT_SETTINGS = {
@@ -157,17 +161,31 @@ export const ENTITY_SPECS = {
       notes: T('Notes', { maxLength: 4000 }), sort_order: { type: 'int', label: 'Order', default: 0 },
     },
   },
+  filament_colours: {
+    label: 'Filament colour', archive: 'archived',
+    fields: {
+      brand: T('Brand', { required: true, maxLength: 80 }), material: T('Material', { required: true, maxLength: 80 }), name: T('Colour name', { required: true, maxLength: 120 }),
+      hex: T('HEX colour', { maxLength: 7 }), family: E('Colour family', FAMILIES, { default: 'specialty' }), finish: E('Finish', FINISHES, { default: 'standard' }),
+      verified: B('Verified manufacturer colour'), source: T('Source'), notes: T('Notes', { maxLength: 2000 }),
+    },
+    validate(row) {
+      if (row.hex && !/^#[0-9A-Fa-f]{6}$/.test(row.hex)) throw bad('HEX colour must look like #1A2B3C.', [{ field: 'hex', message: 'Use #RRGGBB.' }]);
+      if (row.hex) row.hex = row.hex.toUpperCase();
+    },
+  },
   expenses: {
     label: 'Expense', archive: 'voided',
     fields: {
-      date: D('Date', { required: true }), category: T('Category', { required: true }), amount: N('Amount', { required: true, money: true }),
-      payment_status: E('Payment status', ['paid', 'unpaid', 'partial'], { default: 'paid' }), supplier: T('Supplier'), reference: T('Reference'),
+      title: T('Title'), date: D('Date', { required: true }), category: T('Category', { required: true }), amount: N('Amount', { required: true, money: true }),
+      payment_status: E('Payment status', ['paid', 'unpaid', 'partial'], { default: 'paid' }), payment_method: T('Payment method'), supplier: T('Supplier / recipient'), reference: T('Reference'),
+      receipt: { type: 'text', label: 'Receipt', maxLength: 4_000_000 }, receipt_name: T('Receipt file name'),
       notes: T('Notes', { maxLength: 4000 }), recurring: B('Recurring'), recurrence: E('Recurrence', ['monthly', 'quarterly', 'yearly']),
       allocation: E('Allocation', ['period', 'spread', 'product'], { default: 'period' }), spread_months: { type: 'int', label: 'Spread over months', min: 1, max: 120, default: 1 },
       product_id: { type: 'int', label: 'Product' }, included_in_costing: B('Already included in product costing'),
     },
     validate(row, prev) {
       const r = { ...prev, ...row };
+      if (row.receipt && !/^data:(image\/(png|jpeg|webp|gif)|application\/pdf);base64,/.test(row.receipt)) throw bad('Receipts must be an image or a PDF.', [{ field: 'receipt', message: 'Image or PDF only.' }]);
       if (num(r.amount) <= 0) throw bad('Amount must be greater than 0.', [{ field: 'amount', message: 'Amount must be greater than 0.' }]);
       if (r.allocation === 'product' && !r.product_id) throw bad('Choose the product this expense is allocated to.', [{ field: 'product_id', message: 'Choose a product.' }]);
     },
@@ -180,13 +198,14 @@ const MATERIAL_FIELDS = {
   unit: E('Base unit', Object.values(BASE_UNIT), { required: true }), supplier_id: { type: 'int', label: 'Supplier' },
   current_cost: N('Current cost per base unit'), material_type: T('Material type'), brand: T('Brand'), colour: T('Colour'),
   spool_weight_g: N('Spool weight (g)', { default: null }), spool_price: N('Spool price', { default: null, money: true }),
-  min_stock: N('Minimum stock'), notes: T('Notes', { maxLength: 4000 }),
+  min_stock: N('Minimum stock'), notes: T('Notes', { maxLength: 4000 }), colour_id: { type: 'int', label: 'Library colour' },
 };
 const PRODUCT_FIELDS = {
   sku: T('SKU', { required: true, maxLength: 64 }), name: T('Name', { required: true }), category: T('Category'),
   description: T('Description', { maxLength: 8000 }), image: { type: 'text', label: 'Image', maxLength: 3_000_000 },
   status: E('Status', PRODUCT_STATUSES, { default: 'designing' }), created_date: D('Date created', { default: today }),
   target_margin_pct: N('Target margin %', { default: null, lt: 100 }),
+  selling_price: { type: 'num', label: 'Selling price', min: 0, money: true }, min_stock: { type: 'int', label: 'Low-stock level', min: 0, default: 0 },
 };
 
 // ---------------------------------------------------------------- audit helpers
@@ -263,8 +282,11 @@ export function createServices(db) {
   function listEntity(entity, { includeArchived = false } = {}) {
     const s = spec(entity);
     const where = s.archive && !includeArchived ? `WHERE ${s.archive} = 0` : '';
-    const order = entity === 'expenses' || entity === 'machine_events' ? 'ORDER BY date DESC, id DESC' : entity === 'cost_categories' || entity === 'sales_channels' ? 'ORDER BY sort_order, id' : 'ORDER BY name COLLATE NOCASE, id';
-    return db.all(`SELECT * FROM ${entity} ${where} ${order}`);
+    const order = entity === 'expenses' || entity === 'machine_events' ? 'ORDER BY date DESC, id DESC' : entity === 'cost_categories' || entity === 'sales_channels' ? 'ORDER BY sort_order, id'
+      : entity === 'filament_colours' ? 'ORDER BY brand COLLATE NOCASE, material COLLATE NOCASE, name COLLATE NOCASE' : 'ORDER BY name COLLATE NOCASE, id';
+    const rows = db.all(`SELECT * FROM ${entity} ${where} ${order}`);
+    if (entity !== 'expenses') return rows;
+    return rows.map(({ receipt, ...r }) => ({ ...r, has_receipt: receipt ? 1 : 0 }));
   }
   function getEntity(entity, id) {
     spec(entity);
@@ -276,6 +298,7 @@ export function createServices(db) {
     const s = spec(entity);
     const row = coerceRow(s.fields, input);
     s.validate?.(row, {});
+    if (entity === 'filament_colours') uniqueColour(row);
     if (entity === 'machine_events') getEntity('printers', row.printer_id);
     if (entity === 'expenses' && row.product_id) getProduct(row.product_id);
     return db.tx(() => {
@@ -290,10 +313,13 @@ export function createServices(db) {
     if (s.archive === 'voided' && prev.voided) throw bad('This record is voided and can no longer be edited.');
     const row = coerceRow(s.fields, input, { partial: true });
     s.validate?.(row, prev);
+    if (entity === 'filament_colours') uniqueColour({ ...prev, ...row }, id);
     return db.tx(() => {
       db.update(entity, id, { ...row, updated_at: now() });
+      if (entity === 'filament_colours') syncColourMaterials(id);
       const next = getEntity(entity, id);
-      const changes = diffValues(prev, next, { ignore: ['updated_at'] });
+      const changes = diffValues(prev, next, { ignore: ['updated_at', 'receipt'] });
+      if (prev.receipt !== next.receipt) changes.push({ field: 'receipt', before: prev.receipt ? '(attached)' : null, after: next.receipt ? '(new attachment)' : null });
       if (changes.length) audit(entity, id, 'update', changes, note || input._note || null);
       return next;
     });
@@ -324,6 +350,7 @@ export function createServices(db) {
       sales_channels: [['orders', 'channel_id']],
       tariffs: [],
       cost_categories: [],
+      filament_colours: [['materials', 'colour_id']],
     }[entity] || [];
     for (const [t, c] of refs) {
       const n = db.get(`SELECT COUNT(*) AS n FROM ${t} WHERE ${c} = ?`, id).n;
@@ -334,6 +361,71 @@ export function createServices(db) {
       audit(entity, id, 'delete', prev, 'Deleted with confirmation');
       return { deleted: true };
     });
+  }
+  // Same brand + material + colour name is one entry; the same name from another brand is another.
+  function uniqueColour(r, id = 0) {
+    const dup = db.get('SELECT id FROM filament_colours WHERE brand = ? COLLATE NOCASE AND material = ? COLLATE NOCASE AND name = ? COLLATE NOCASE AND id <> ?', r.brand, r.material, r.name, id);
+    if (dup) throw new HttpError(409, `${r.brand} ${r.material} “${r.name}” is already in the library.`, { errors: [{ field: 'name', message: 'Already in the library for this brand and material.' }] });
+  }
+  // Keep filament materials named after their library colour.
+  function syncColourMaterials(colourId) {
+    const c = db.get('SELECT * FROM filament_colours WHERE id = ?', colourId);
+    for (const m of db.all('SELECT id FROM materials WHERE colour_id = ?', colourId)) {
+      db.update('materials', m.id, { name: `${c.brand} ${c.material} ${c.name}`, brand: c.brand, material_type: c.material, colour: c.name, updated_at: now() });
+    }
+  }
+  // ---------------- filament purchases
+  // One material per library colour; each purchase is a normal stock purchase in grams.
+  function filamentMaterial(colourId, { spoolWeight, spoolPrice } = {}) {
+    const c = db.get('SELECT * FROM filament_colours WHERE id = ?', colourId);
+    if (!c) throw bad('Choose a colour from the library.', [{ field: 'colour_id', message: 'Choose a colour.' }]);
+    const found = db.get("SELECT * FROM materials WHERE colour_id = ? AND kind = 'filament' ORDER BY archived, id LIMIT 1", colourId);
+    if (found) {
+      if (found.archived) db.update('materials', found.id, { archived: 0, updated_at: now() });
+      return found;
+    }
+    const base = `FIL-${c.brand}-${c.material}-${c.name}`.toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/-+$/, '').slice(0, 56);
+    let sku = base, k = 2;
+    while (db.get('SELECT id FROM materials WHERE sku = ?', sku)) sku = `${base}-${k++}`;
+    const m = createMaterial({ sku, name: `${c.brand} ${c.material} ${c.name}`, kind: 'filament', unit: 'g', material_type: c.material, brand: c.brand, colour: c.name, spool_weight_g: spoolWeight || 1000, spool_price: spoolPrice || null });
+    db.update('materials', m.id, { colour_id: colourId });
+    return db.get('SELECT * FROM materials WHERE id = ?', m.id);
+  }
+  function recordFilamentPurchase(input) {
+    const errors = [];
+    const weight = Number(input.weight_g), spools = Number(input.spools || 1), price = Number(input.price_per_spool);
+    if (!input.colour_id) errors.push({ field: 'colour_id', message: 'Choose the filament colour.' });
+    if (!(weight > 0)) errors.push({ field: 'weight_g', message: 'Weight per spool must be above 0 g.' });
+    if (!(Number.isInteger(spools) && spools > 0)) errors.push({ field: 'spools', message: 'Number of spools must be a whole number above 0.' });
+    if (!(price >= 0) || input.price_per_spool === '' || input.price_per_spool === null || input.price_per_spool === undefined) errors.push({ field: 'price_per_spool', message: 'Enter the price paid per spool.' });
+    if (errors.length) throw bad('Please correct the highlighted fields.', errors);
+    return db.tx(() => {
+      const m = filamentMaterial(Number(input.colour_id), { spoolWeight: weight, spoolPrice: price });
+      if (num(m.spool_weight_g) !== weight || num(m.spool_price) !== price) db.update('materials', m.id, { spool_weight_g: weight, updated_at: now() });
+      postInventoryTxn({ material_id: m.id, type: 'purchase', date: input.date || today(), qty: weight * spools, unit: 'g', total_cost: money(price * spools), supplier_id: input.supplier_id || null, reference: input.reference || `${spools} × ${weight} g spool`, notes: input.notes || null });
+      return getMaterial(m.id);
+    });
+  }
+  function filamentOverview() {
+    const mats = listMaterials({ includeArchived: false }).filter((m) => m.kind === 'filament');
+    const purchases = db.all(`SELECT t.id, t.date, t.qty, t.entered_qty, t.total_cost, t.unit_cost, t.reference, t.notes, t.voided, m.id AS material_id, m.name, m.colour_id,
+        c.hex, c.brand AS c_brand, c.material AS c_material, c.name AS c_name, c.verified, s.name AS supplier_name
+      FROM inventory_txns t JOIN materials m ON m.id = t.material_id LEFT JOIN filament_colours c ON c.id = m.colour_id LEFT JOIN suppliers s ON s.id = t.supplier_id
+      WHERE m.kind = 'filament' AND t.type IN ('purchase', 'opening') ORDER BY t.date DESC, t.id DESC LIMIT 500`);
+    return { materials: mats, purchases };
+  }
+  function seedFilamentLibrary(starter) {
+    if (db.get("SELECT 1 FROM settings WHERE key = 'filament_library_seeded'")) return 0;
+    let added = 0;
+    db.tx(() => {
+      for (const r of starter) {
+        if (db.get('SELECT 1 FROM filament_colours WHERE brand = ? COLLATE NOCASE AND material = ? COLLATE NOCASE AND name = ? COLLATE NOCASE', r.brand, r.material, r.name)) continue;
+        db.insert('filament_colours', { ...r, created_at: now(), updated_at: now() });
+        added++;
+      }
+      db.run("INSERT INTO settings (key, value, updated_at) VALUES ('filament_library_seeded', ?, ?)", JSON.stringify({ added, at: now() }), now());
+    });
+    return added;
   }
   function reorderCategories(ids) {
     if (!Array.isArray(ids)) throw bad('ids must be an array.');
@@ -357,7 +449,8 @@ export function createServices(db) {
     return valueStock(txns.map((t) => ({ ...t, qty: t.qty, unitCost: t.unit_cost })), getSettings().inventory.costingMethod);
   }
   function listMaterials({ includeArchived = false } = {}) {
-    const rows = db.all(`SELECT m.*, s.name AS supplier_name FROM materials m LEFT JOIN suppliers s ON s.id = m.supplier_id ${includeArchived ? '' : 'WHERE m.archived = 0'} ORDER BY m.kind, m.name COLLATE NOCASE`);
+    const rows = db.all(`SELECT m.*, s.name AS supplier_name, c.hex AS colour_hex, c.family AS colour_family, c.finish AS colour_finish, c.verified AS colour_verified
+      FROM materials m LEFT JOIN suppliers s ON s.id = m.supplier_id LEFT JOIN filament_colours c ON c.id = m.colour_id ${includeArchived ? '' : 'WHERE m.archived = 0'} ORDER BY m.kind, m.name COLLATE NOCASE`);
     const stock = materialStockMap();
     return rows.map((m) => {
       const s = stock.get(m.id) || { onHand: 0, value: 0, avgCost: 0, negativeStock: false };
@@ -666,6 +759,70 @@ export function createServices(db) {
     for (const [id, l] of by) out.set(id, valueStock(l, method));
     return out;
   }
+  // Units held for confirmed / processing orders that have not shipped yet.
+  function reservedMap(exceptOrderId = 0) {
+    const rows = db.all(`SELECT i.product_id, SUM(i.qty) AS qty FROM order_items i JOIN orders o ON o.id = i.order_id
+      WHERE o.voided = 0 AND o.cancelled = 0 AND o.stock_deducted = 0 AND o.status IN ('confirmed', 'processing') AND o.id <> ? GROUP BY i.product_id`, exceptOrderId);
+    return new Map(rows.map((r) => [r.product_id, r.qty]));
+  }
+  function stockStatus(available, minStock) {
+    if (available <= 0) return 'out';
+    if (minStock > 0 && available <= minStock) return 'low';
+    return 'ok';
+  }
+  const IMAGE_RE = /^data:image\/(png|jpeg|webp|gif);base64,/;
+  function productImages(productId) {
+    return db.all('SELECT id, sort_order, created_at FROM product_images WHERE product_id = ? ORDER BY sort_order, id', productId);
+  }
+  function addProductImage(productId, image) {
+    const p = db.get('SELECT id, image FROM products WHERE id = ?', productId);
+    if (!p) throw notFound('Product');
+    if (!IMAGE_RE.test(String(image || '')) || image.length > 3_000_000) throw bad('Choose a PNG, JPEG, WebP or GIF image under 2 MB.', [{ field: 'image', message: 'Image only.' }]);
+    return db.tx(() => {
+      // The first photo becomes the main one.
+      if (!p.image) db.update('products', productId, { image, updated_at: now() });
+      else {
+        const next = (db.get('SELECT MAX(sort_order) AS m FROM product_images WHERE product_id = ?', productId).m ?? 0) + 1;
+        db.insert('product_images', { product_id: productId, image, sort_order: next, created_at: now() });
+      }
+      audit('products', productId, 'update', [{ field: 'image', before: null, after: '(photo added)' }]);
+      return productImages(productId);
+    });
+  }
+  function deleteProductImage(imageId) {
+    const r = db.get('SELECT id, product_id FROM product_images WHERE id = ?', imageId);
+    if (!r) throw notFound('Photo');
+    return db.tx(() => {
+      db.run('DELETE FROM product_images WHERE id = ?', imageId);
+      audit('products', r.product_id, 'update', [{ field: 'image', before: '(photo)', after: '(photo removed)' }]);
+      return productImages(r.product_id);
+    });
+  }
+  // Swap an extra photo with the main one.
+  function setMainImage(imageId) {
+    const r = db.get('SELECT * FROM product_images WHERE id = ?', imageId);
+    if (!r) throw notFound('Photo');
+    const p = db.get('SELECT image FROM products WHERE id = ?', r.product_id);
+    return db.tx(() => {
+      db.update('products', r.product_id, { image: r.image, updated_at: now() });
+      if (p.image) db.update('product_images', r.id, { image: p.image }); else db.run('DELETE FROM product_images WHERE id = ?', r.id);
+      audit('products', r.product_id, 'update', [{ field: 'image', before: '(main photo)', after: '(another photo set as main)' }]);
+      return productImages(r.product_id);
+    });
+  }
+  // Raw photo bytes for <img src>: kind 'main' (product id) or 'extra' (product_images id).
+  function imageData(kind, imgId) {
+    const row = kind === 'main' ? db.get('SELECT image FROM products WHERE id = ?', imgId) : db.get('SELECT image FROM product_images WHERE id = ?', imgId);
+    const m = /^data:([^;]+);base64,(.*)$/s.exec(row?.image || '');
+    if (!m) throw notFound('Photo');
+    return { type: m[1], data: Buffer.from(m[2], 'base64') };
+  }
+  function expenseReceipt(expenseId) {
+    const row = db.get('SELECT receipt, receipt_name FROM expenses WHERE id = ?', expenseId);
+    const m = /^data:([^;]+);base64,(.*)$/s.exec(row?.receipt || '');
+    if (!m) throw notFound('Receipt');
+    return { type: m[1], data: Buffer.from(m[2], 'base64'), name: row.receipt_name || 'receipt' };
+  }
   function primaryPricing(pricing) {
     if (!pricing?.length) return null;
     return pricing.find((p) => p.actualPrice) || pricing[0];
@@ -676,11 +833,12 @@ export function createServices(db) {
     if (status) { w.push('p.status = ?'); p.push(status); }
     if (category) { w.push('p.category = ?'); p.push(category); }
     if (q) { w.push('(p.sku LIKE ? OR p.name LIKE ? OR p.category LIKE ? OR p.description LIKE ?)'); p.push(...Array(4).fill(`%${q}%`)); }
-    const rows = db.all(`SELECT p.id, p.sku, p.name, p.category, p.status, p.created_date, p.archived, p.is_demo, p.target_margin_pct, p.updated_at,
+    const rows = db.all(`SELECT p.id, p.sku, p.name, p.category, p.status, p.created_date, p.archived, p.is_demo, p.target_margin_pct, p.updated_at, p.selling_price, p.min_stock,
+      (SELECT COUNT(*) FROM product_images pi WHERE pi.product_id = p.id) AS extra_images,
       r.version AS revision, (SELECT COUNT(*) FROM cost_sheets c WHERE c.product_id = p.id) AS sheet_count,
       CASE WHEN p.image IS NOT NULL AND p.image <> '' THEN 1 ELSE 0 END AS has_image
       FROM products p LEFT JOIN product_revisions r ON r.id = p.current_revision_id WHERE ${w.join(' AND ')} ORDER BY p.name COLLATE NOCASE`, ...p);
-    const fg = finishedStockMap();
+    const fg = finishedStockMap(), reserved = reservedMap();
     return rows.map((r) => {
       const cur = currentSheet(r.id);
       const live = cur ? liveCosting(r.id) : null;
@@ -701,6 +859,11 @@ export function createServices(db) {
         est_margin_pct: prim?.result.atActual?.netMarginPct ?? null,
         below_target: live ? live.pricing.some((x) => x.result.belowTarget) : false,
         stock_on_hand: fg.get(r.id)?.onHand ?? 0,
+        reserved: reserved.get(r.id) ?? 0,
+        available: (fg.get(r.id)?.onHand ?? 0) - (reserved.get(r.id) ?? 0),
+        stock_status: stockStatus((fg.get(r.id)?.onHand ?? 0) - (reserved.get(r.id) ?? 0), r.min_stock),
+        // What the catalogue shows and orders pre-fill: own price, else the cost sheet's actual price.
+        price: r.selling_price ?? prim?.actualPrice ?? null,
       };
     });
   }
@@ -713,9 +876,13 @@ export function createServices(db) {
       return { id: r.id, version_no: r.version_no, saved_at: r.saved_at, note: r.note, revision_id: r.revision_id, restored_from: r.restored_from, totals: res.totals, change_count: parse(r.changes, []).length, prices: pr.map((x) => ({ channelId: x.channelId, channelName: x.channelName, actualPrice: x.actualPrice, recommended: x.result.recommendedPrice, target: x.result.targetPrice, margin: x.result.atActual?.netMarginPct ?? null, estimated: x.channel.estimated })) };
     });
     const fg = finishedStockMap().get(id) || { onHand: 0, value: 0, avgCost: 0 };
+    const reserved = reservedMap().get(id) ?? 0;
+    const live = liveCosting(id);
     return {
-      ...p, revisions, sheets, current: currentSheet(id), live: liveCosting(id),
-      stock: fg,
+      ...p, revisions, sheets, current: currentSheet(id), live,
+      stock: { ...fg, reserved, available: fg.onHand - reserved, status: stockStatus(fg.onHand - reserved, p.min_stock) },
+      images: productImages(id),
+      price: p.selling_price ?? primaryPricing(live?.pricing)?.actualPrice ?? null,
       audit: db.all("SELECT * FROM audit_log WHERE (entity = 'products' AND entity_id = ?) OR (entity = 'cost_sheets' AND entity_id IN (SELECT id FROM cost_sheets WHERE product_id = ?)) OR (entity = 'product_revisions' AND entity_id IN (SELECT id FROM product_revisions WHERE product_id = ?)) ORDER BY id DESC LIMIT 300", id, id, id).map((a) => ({ ...a, changes: parse(a.changes) })),
       batches: db.all('SELECT b.id, b.batch_code, b.date, b.status, i.units_started, i.units_failed, i.units_accepted, i.cost_per_unit, i.estimated_unit_cost FROM batch_items i JOIN production_batches b ON b.id = i.batch_id WHERE i.product_id = ? ORDER BY b.date DESC', id),
     };
@@ -982,11 +1149,17 @@ export function createServices(db) {
 
   // ---------------- finished goods
   function finishedGoods() {
-    const fg = finishedStockMap();
-    return db.all('SELECT id, sku, name, category, status FROM products ORDER BY name COLLATE NOCASE').map((p) => {
+    const fg = finishedStockMap(), res = reservedMap();
+    return db.all("SELECT id, sku, name, category, status, archived, min_stock, updated_at, CASE WHEN image IS NOT NULL AND image <> '' THEN 1 ELSE 0 END AS has_image FROM products ORDER BY name COLLATE NOCASE").map((p) => {
       const s = fg.get(p.id) || { onHand: 0, value: 0, avgCost: 0 };
-      return { ...p, on_hand: s.onHand, value: s.value, avg_cost: s.avgCost };
-    }).filter((p) => p.on_hand !== 0 || fg.has(p.id));
+      const reserved = res.get(p.id) ?? 0;
+      return { ...p, on_hand: s.onHand, value: s.value, avg_cost: s.avgCost, reserved, available: s.onHand - reserved, stock_status: stockStatus(s.onHand - reserved, p.min_stock) };
+    }).filter((p) => !p.archived || p.on_hand !== 0);
+  }
+  function finishedTxns({ productId } = {}) {
+    return db.all(`SELECT t.*, p.sku, p.name AS product_name, o.order_no, b.batch_code FROM finished_txns t JOIN products p ON p.id = t.product_id
+      LEFT JOIN orders o ON o.id = t.order_id LEFT JOIN production_batches b ON b.id = t.batch_id
+      ${productId ? 'WHERE t.product_id = ?' : ''} ORDER BY t.date DESC, t.id DESC LIMIT 1000`, ...(productId ? [productId] : []));
   }
   function adjustFinished({ product_id, qty, unit_cost, date, notes }) {
     const p = db.get('SELECT * FROM products WHERE id = ?', product_id);
@@ -1015,10 +1188,45 @@ export function createServices(db) {
     payment_due_date: D('Payment due date'), dispatch_status: E('Dispatch status', ['pending', 'dispatched'], { default: 'pending' }),
     delivery_status: E('Delivery status', ['pending', 'delivered', 'returned'], { default: 'pending' }), cancelled: B('Cancelled'), cancel_reason: T('Cancellation reason'),
     refund_amount: N('Refund amount', { money: true }), refund_tax: N('Tax portion of refund', { money: true }), refund_date: D('Refund date'), notes: T('Notes', { maxLength: 8000 }),
+    customer_contact: T('Customer contact', { maxLength: 1000 }), status: E('Order status', ORDER_STATUSES),
+    shipped_date: D('Shipped date'), delivered_date: D('Delivered date'), paid_date: D('Paid date'),
   };
+  // Status from the version-1 fields (used when a caller sends those instead of `status`).
+  function statusFromFields(o) {
+    if (o.cancelled) return 'cancelled';
+    if (o.delivery_status === 'returned') return 'returned';
+    if (o.delivery_status === 'delivered') return 'delivered';
+    if (o.dispatch_status === 'dispatched') return 'shipped';
+    return ['confirmed', 'processing'].includes(o.status) ? o.status : 'pending';
+  }
+  // Keep `status` and the dispatch / delivery / cancelled fields in step, and stamp milestone dates.
+  function applyStatus(row, prev) {
+    if (row.status) {
+      row.cancelled = row.status === 'cancelled' ? 1 : 0;
+      row.dispatch_status = SHIPPED.includes(row.status) ? 'dispatched' : 'pending';
+      row.delivery_status = row.status === 'delivered' ? 'delivered' : row.status === 'returned' ? 'returned' : 'pending';
+    } else if (!prev || ['cancelled', 'dispatch_status', 'delivery_status'].some((k) => k in row)) {
+      row.status = statusFromFields({ ...(prev || {}), ...row });
+    }
+    const m = { ...(prev || {}), ...row };
+    if (prev?.stock_deducted && !prev.cancelled && ['pending', 'confirmed', 'processing'].includes(m.status)) {
+      throw bad('This order has already shipped and its stock has left. Cancel it or record a return instead of moving it back.', [{ field: 'status', message: 'Already shipped.' }]);
+    }
+    // A new order entered as already shipped / delivered / paid (e.g. a direct sale) uses its order date.
+    const stamp = prev ? today() : m.date;
+    if (SHIPPED.includes(m.status) && !m.shipped_date) row.shipped_date = stamp;
+    if (['delivered', 'returned'].includes(m.status) && !m.delivered_date) row.delivered_date = stamp;
+    if (m.payment_status === 'paid' && !m.paid_date) row.paid_date = stamp;
+  }
+  // The date an order counts as a sale, under the recognition rule in Settings.
+  function saleDate(o, rule = getSettings().revenue.recognition) {
+    if (rule === 'paid') return o.paid_date || o.date;
+    if (rule === 'dispatched') return o.shipped_date || o.delivered_date || o.date;
+    return o.delivered_date || o.date;
+  }
   function orderToCalc(o, items) {
     return {
-      date: o.date, items: items.map((i) => ({ qty: i.qty, unitPrice: i.unit_price, discount: i.discount, unitCost: i.unit_cost, returnedQty: i.returned_qty, restocked: !!i.restocked })),
+      date: saleDate(o), items: items.map((i) => ({ qty: i.qty, unitPrice: i.unit_price, discount: i.discount, unitCost: i.unit_cost, returnedQty: i.returned_qty, restocked: !!i.restocked })),
       orderDiscount: o.order_discount, shippingCharged: o.shipping_charged, pricesIncludeTax: !!o.prices_include_tax, taxAmount: o.tax_amount,
       commission: o.commission, paymentFee: o.payment_fee, shippingExpense: o.shipping_expense, packagingExpense: o.packaging_expense, otherExpense: o.other_expense,
       refundAmount: o.refund_amount, refundTax: o.refund_tax, amountPaid: o.amount_paid, cancelled: !!o.cancelled,
@@ -1031,7 +1239,21 @@ export function createServices(db) {
     const items = db.all('SELECT i.*, p.sku, p.name AS product_name, r.version AS revision, cs.version_no AS cost_version FROM order_items i JOIN products p ON p.id = i.product_id LEFT JOIN product_revisions r ON r.id = i.revision_id LEFT JOIN cost_sheets cs ON cs.id = i.cost_sheet_id WHERE i.order_id = ? ORDER BY i.id', id);
     const rule = getSettings().revenue.recognition;
     const calc = computeOrder(orderToCalc(o, items));
-    return { ...o, items, financials: calc, recognized: !o.voided && isRecognizedRow(o, rule), recognition_rule: rule };
+    const recognized = !o.voided && isRecognizedRow(o, rule);
+    return { ...o, items, financials: calc, recognized, sale_date: recognized ? saleDate(o, rule) : null, recognition_rule: rule };
+  }
+  // Sales are the orders that meet the recognition rule. They are read from the orders
+  // themselves, so one order can never produce two sales however often its status changes.
+  function listSales({ from, to, productId, paymentStatus, channelId, q } = {}) {
+    const w = ['o.voided = 0', 'o.cancelled = 0'], p = [];
+    if (channelId) { w.push('o.channel_id = ?'); p.push(channelId); }
+    if (paymentStatus) { w.push('o.payment_status = ?'); p.push(paymentStatus); }
+    if (productId) { w.push('o.id IN (SELECT order_id FROM order_items WHERE product_id = ?)'); p.push(productId); }
+    if (q) { w.push('(o.order_no LIKE ? OR o.customer_ref LIKE ?)'); p.push(`%${q}%`, `%${q}%`); }
+    return db.all(`SELECT o.id FROM orders o WHERE ${w.join(' AND ')} ORDER BY o.date DESC, o.id DESC`, ...p)
+      .map((r) => orderDetail(r.id))
+      .filter((o) => o.recognized && (!from || o.sale_date >= from) && (!to || o.sale_date <= to))
+      .sort((a, b) => b.sale_date.localeCompare(a.sale_date) || b.id - a.id);
   }
   function isRecognizedRow(o, rule) {
     if (o.voided || o.cancelled) return false;
@@ -1045,6 +1267,8 @@ export function createServices(db) {
     if (to) { w.push('o.date <= ?'); p.push(to); }
     if (channelId) { w.push('o.channel_id = ?'); p.push(channelId); }
     if (q) { w.push('(o.order_no LIKE ? OR o.customer_ref LIKE ?)'); p.push(`%${q}%`, `%${q}%`); }
+    if (ORDER_STATUSES.includes(status)) { w.push('o.status = ?'); p.push(status); }
+    if (status === 'active') w.push("o.status IN ('pending', 'confirmed', 'processing', 'shipped')");
     if (status === 'open') w.push("o.cancelled = 0 AND o.voided = 0 AND o.delivery_status = 'pending'");
     if (status === 'unpaid') w.push("o.cancelled = 0 AND o.voided = 0 AND o.payment_status <> 'paid'");
     if (status === 'cancelled') w.push('o.cancelled = 1');
@@ -1068,6 +1292,7 @@ export function createServices(db) {
       const code = row.order_no ?? prev?.order_no;
       if (db.get('SELECT id FROM orders WHERE order_no = ? AND id <> ?', code, id || 0)) throw new HttpError(409, `Order number "${code}" already exists.`, { errors: [{ field: 'order_no', message: 'Duplicate order number.' }] });
       if (row.channel_id && !db.get('SELECT id FROM sales_channels WHERE id = ?', row.channel_id)) throw bad('Unknown sales channel.');
+      applyStatus(row, prev);
       const merged = { ...(prev || {}), ...row };
       if (merged.cancelled && !merged.cancel_reason) throw bad('Give a cancellation reason.', [{ field: 'cancel_reason', message: 'Required when cancelling.' }]);
       let oid = id;
@@ -1132,10 +1357,11 @@ export function createServices(db) {
         if (enough) {
           for (const it of items) {
             const before = finishedStockMap().get(it.product_id);
-            const tid = db.insert('finished_txns', { product_id: it.product_id, date: o.date, type: 'sale', qty: -it.qty, order_id: oid, notes: `Order ${o.order_no}`, is_demo: o.is_demo, created_at: now() });
+            const tid = db.insert('finished_txns', { product_id: it.product_id, date: o.shipped_date || today(), type: 'sale', qty: -it.qty, order_id: oid, notes: `Order ${o.order_no}`, is_demo: o.is_demo, created_at: now() });
             // value the issue from the replayed ledger (WAC or FIFO per settings)
             const line = valueStock(db.all('SELECT * FROM finished_txns WHERE voided = 0 AND product_id = ? ORDER BY date, id', it.product_id).map((t) => ({ id: t.id, qty: t.qty, unitCost: t.unit_cost })), getSettings().inventory.costingMethod).ledger.find((l) => l.id === tid);
-            const uc = line ? -line.cost / it.qty : before.avgCost;
+            // Stock left on the shipping date; if nothing was on hand by then in the ledger, use the average cost.
+            const uc = line && line.cost !== 0 ? -line.cost / it.qty : before.avgCost;
             db.update('finished_txns', tid, { unit_cost: round(uc, 4), total_cost: money(-uc * it.qty) });
             db.update('order_items', it.id, { unit_cost: round(uc, 4), cost_source: 'actual' });
           }
@@ -1150,6 +1376,20 @@ export function createServices(db) {
           if (back > 0) db.insert('finished_txns', { product_id: it.product_id, date: today(), type: 'return', qty: back, unit_cost: it.unit_cost, total_cost: money(it.unit_cost * back), order_id: oid, notes: `Cancelled ${o.order_no}`, is_demo: o.is_demo, created_at: now() });
         }
         db.update('orders', oid, { stock_deducted: 0 });
+      }
+      if (row.status === 'returned' && prev?.status !== 'returned' && !db.get('SELECT 1 FROM order_items WHERE order_id = ? AND returned_qty > 0', oid)) {
+        throw bad('Record which items came back before marking the order as returned.', [{ field: 'status', message: 'Enter the returned quantity on at least one line.' }]);
+      }
+      // Confirmed / processing orders hold stock; say so when there is not enough to hold.
+      if (RESERVING.includes(o.status) && !o.stock_deducted) {
+        const fg = finishedStockMap(), held = reservedMap(oid);
+        for (const it of items) {
+          const free = (fg.get(it.product_id)?.onHand ?? 0) - (held.get(it.product_id) ?? 0);
+          if (free < it.qty) {
+            const name = db.get('SELECT name FROM products WHERE id = ?', it.product_id).name;
+            warnings.push(`${name}: only ${Math.max(0, free)} of ${it.qty} available to reserve. Record a production batch for the rest before shipping.`);
+          }
+        }
       }
       const next = db.get('SELECT * FROM orders WHERE id = ?', oid);
       const calc = computeOrder(orderToCalc(next, db.all('SELECT * FROM order_items WHERE order_id = ?', oid)));
@@ -1250,12 +1490,14 @@ export function createServices(db) {
     db, audit, getSettings, saveSettings,
     listEntity, getEntity, createEntity, updateEntity, archiveEntity, deleteEntity, reorderCategories,
     listMaterials, getMaterial, createMaterial, updateMaterial, archiveMaterial, materialStockMap,
+    recordFilamentPurchase, filamentOverview, seedFilamentLibrary, filamentMaterial,
     postInventoryTxn, voidInventoryTxn, listInventoryTxns,
     defaultSheet, refreshSheet, saveSheet, restoreSheet, liveCosting, currentSheet, getSheet, compareSheets, priceSheet, channelToCalc,
     listProducts, getProduct, createProduct, updateProduct, archiveProduct, duplicateProduct, deleteProduct, createRevision, compareRevisions,
     listBatches, batchDetail, previewBatch, saveBatch, completeBatch, voidBatch,
-    finishedGoods, finishedStockMap, adjustFinished,
-    listOrders, orderDetail, saveOrder, voidOrder, orderToCalc, isRecognizedRow,
+    finishedGoods, finishedStockMap, finishedTxns, adjustFinished, reservedMap,
+    addProductImage, deleteProductImage, setMainImage, imageData, expenseReceipt,
+    listOrders, orderDetail, saveOrder, voidOrder, orderToCalc, isRecognizedRow, listSales, saleDate,
     runScenario, saveScenario, listScenarios, applyScenarioAsVersion,
     printerStats,
   };

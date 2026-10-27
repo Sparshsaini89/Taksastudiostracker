@@ -5,12 +5,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 // Tables in dependency order (parents first). Used by backup/restore and demo removal.
 export const TABLES = [
-  'settings', 'suppliers', 'printers', 'machine_events', 'tariffs', 'materials', 'material_prices',
-  'cost_categories', 'sales_channels', 'products', 'product_revisions', 'cost_sheets',
+  'settings', 'suppliers', 'printers', 'machine_events', 'tariffs', 'filament_colours', 'materials', 'material_prices',
+  'cost_categories', 'sales_channels', 'products', 'product_images', 'product_revisions', 'cost_sheets',
   'production_batches', 'batch_items', 'batch_materials', 'inventory_txns', 'orders', 'order_items',
   'finished_txns', 'expenses', 'scenarios', 'audit_log', 'backup_log',
 ];
@@ -25,13 +25,65 @@ function clean(v) {
   return v;
 }
 
+// Columns added after version 1. Additive only: older code ignores them, so the change is
+// reversible by restoring the pre-migration copy (or simply running the older version).
+const ADDED_COLUMNS = {
+  products: ['selling_price REAL', 'min_stock INTEGER NOT NULL DEFAULT 0'],
+  orders: ['customer_contact TEXT', "status TEXT NOT NULL DEFAULT 'pending'", 'shipped_date TEXT', 'delivered_date TEXT', 'paid_date TEXT'],
+  expenses: ['title TEXT', 'payment_method TEXT', 'receipt TEXT', 'receipt_name TEXT'],
+  materials: ['colour_id INTEGER REFERENCES filament_colours(id) ON DELETE SET NULL'],
+};
+
+// Derive the single order status and milestone dates from the version-1 fields.
+// Also run after restoring a version-1 backup.
+export const V1_TO_V2_SQL = [
+  `UPDATE orders SET status = CASE
+     WHEN cancelled = 1 THEN 'cancelled'
+     WHEN delivery_status = 'returned' THEN 'returned'
+     WHEN delivery_status = 'delivered' THEN 'delivered'
+     WHEN dispatch_status = 'dispatched' THEN 'shipped'
+     ELSE 'pending' END`,
+  "UPDATE orders SET shipped_date = date WHERE shipped_date IS NULL AND status IN ('shipped', 'delivered', 'returned')",
+  "UPDATE orders SET delivered_date = date WHERE delivered_date IS NULL AND status IN ('delivered', 'returned')",
+  "UPDATE orders SET paid_date = date WHERE paid_date IS NULL AND payment_status = 'paid'",
+];
+
+function migrate(db, file, ver) {
+  const hasData = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'products'").get()
+    && db.prepare('SELECT (SELECT COUNT(*) FROM products) + (SELECT COUNT(*) FROM orders) + (SELECT COUNT(*) FROM materials) + (SELECT COUNT(*) FROM expenses) AS n').get().n > 0;
+  if (hasData && file !== ':memory:') {
+    // Full copy of the database before anything changes.
+    const dir = join(dirname(file), 'backups');
+    mkdirSync(dir, { recursive: true });
+    const copy = join(dir, `taksa-before-v${SCHEMA_VERSION}-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
+    db.exec(`VACUUM INTO '${copy.replace(/'/g, "''")}'`);
+  }
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    // New tables first (the schema file is idempotent), then the added columns.
+    db.exec(readFileSync(join(here, 'schema.sql'), 'utf8').replace(/CREATE (UNIQUE )?INDEX[^;]*;/g, ''));
+    for (const [table, cols] of Object.entries(ADDED_COLUMNS)) {
+      const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+      for (const def of cols) if (!have.has(def.split(' ')[0])) db.exec(`ALTER TABLE ${table} ADD COLUMN ${def}`);
+    }
+    if (ver < 2) for (const sql of V1_TO_V2_SQL) db.exec(sql);
+    db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
 export function openDb(file) {
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
-  db.exec(readFileSync(join(here, 'schema.sql'), 'utf8'));
   const ver = db.prepare('PRAGMA user_version').get().user_version;
-  if (ver < SCHEMA_VERSION) db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+  const existing = !!db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'orders'").get();
+  if (existing && ver < SCHEMA_VERSION) migrate(db, file, ver);
+  db.exec(readFileSync(join(here, 'schema.sql'), 'utf8'));
+  if (!existing) db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   const cache = new Map();
   const stmt = (sql) => {
     let s = cache.get(sql);

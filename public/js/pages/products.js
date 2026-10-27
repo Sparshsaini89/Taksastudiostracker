@@ -3,87 +3,93 @@ import { computePricing } from '/shared/calc.js';
 import {
   GET, POST, PUT, DEL, esc, inr, inrSigned, n, pct, date, ts, today, store, invalidate, toast, showError, openForm, confirmDialog, modal,
   dataTable, simpleTable, pageHead, statusTag, estTag, actualTag, demoTag, STATUS_LABEL, resizeImage, lineChart, signCls, qs,
+  productThumb, stockTag,
 } from '../core.js';
 import { mountSheetEditor, showSheetSnapshot, changesTable } from './sheet-editor.js';
 
 export async function render(el, parts, query) {
-  if (parts[0] === 'new') return openProductForm(null);
+  if (parts[0] === 'new') { await renderList(el, {}); return openProductForm(null); }
   if (parts[0]) return renderDetail(el, Number(parts[0]), parts[1] || 'overview');
   return renderList(el, query);
 }
 
+const SORTS = { name: 'Name', newest: 'Newest', price: 'Price', stock: 'Stock available' };
+
 async function renderList(el, query) {
-  const rows = await GET(`/api/products${qs({ status: query.status, category: query.category })}`);
+  const rows = await GET('/api/products');
   const cats = [...new Set(rows.map((r) => r.category).filter(Boolean))].sort();
-  el.innerHTML = `${pageHead('Products', { sub: `${rows.length} product${rows.length === 1 ? '' : 's'} · each has its own versioned cost sheet`, actions: '<button class="btn-primary" data-new>+ New product</button>' })}
+  const st = { q: query.q || '', status: query.status || '', category: query.category || '', sort: query.sort || 'name', archived: query.archived === '1' };
+  el.innerHTML = `${pageHead('Product Catalogue', { sub: `${rows.filter((r) => !r.archived).length} products`, actions: '<button class="btn-primary" data-new>+ Add product</button>' })}
     <div class="filters">
-      <label class="field">Status<select data-f="status"><option value="">All statuses</option>${Object.entries(STATUS_LABEL).map(([k, v]) => `<option value="${k}" ${query.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-      <label class="field">Category<select data-f="category"><option value="">All categories</option>${cats.map((c) => `<option ${query.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
-      <label class="check" style="margin-bottom:8px"><input type="checkbox" data-hide-archived ${query.archived === '1' ? '' : 'checked'}> Hide archived</label>
+      <label class="field grow">Search<input type="search" data-f="q" value="${esc(st.q)}" placeholder="Name, SKU, category…"></label>
+      <label class="field">Category<select data-f="category"><option value="">All</option>${cats.map((c) => `<option ${st.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+      <label class="field">Status<select data-f="status"><option value="">All</option>${Object.entries(STATUS_LABEL).map(([k, v]) => `<option value="${k}" ${st.status === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label class="field">Sort by<select data-f="sort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}" ${st.sort === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+      <label class="check" style="margin-bottom:10px"><input type="checkbox" data-f="archived" ${st.archived ? 'checked' : ''}> Show archived</label>
     </div>
-    <div data-table></div>`;
-  const visible = query.archived === '1' ? rows : rows.filter((r) => !r.archived);
-  dataTable(el.querySelector('[data-table]'), {
-    rows: visible,
-    onRowClick: (r) => { location.hash = `#/products/${r.id}`; },
-    empty: 'No products yet. Click “New product” to add your first one.',
-    columns: [
-      { key: 'sku', label: 'SKU', render: (r) => `<span class="mono">${esc(r.sku)}</span>` },
-      { key: 'name', label: 'Product', render: (r) => `<b>${esc(r.name)}</b>${demoTag(r)}<div class="muted small">${esc(r.category || '')} · ${esc(r.revision || '')}</div>` },
-      { key: 'status', label: 'Status', render: (r) => statusTag(r.status) },
-      { key: 'saved_cost', label: 'Saved cost', type: 'money' },
-      { key: 'live_delta', label: 'Price change since save', type: 'money', render: (r) => (r.live_delta ? `<span class="${r.live_delta > 0 ? 'neg' : 'pos'}">${inrSigned(r.live_delta)}</span>` : '<span class="muted">—</span>') },
-      { key: 'actual_price', label: 'Price', type: 'money', render: (r) => `${inr(r.actual_price)}<div class="muted small">${esc(r.primary_channel || '')}</div>` },
-      { key: 'est_margin_pct', label: 'Est. margin', type: 'pct', render: (r) => `${pct(r.est_margin_pct)}${r.below_target ? ' <span class="tag warn">below target</span>' : ''}` },
-      { key: 'stock_on_hand', label: 'In stock', type: 'num', dp: 0 },
-      { key: 'created_date', label: 'Added', type: 'date' },
-    ],
-  });
-  el.querySelector('[data-new]').addEventListener('click', () => openProductForm(null));
-  const go = () => {
-    const p = { status: el.querySelector('[data-f=status]').value, category: el.querySelector('[data-f=category]').value, archived: el.querySelector('[data-hide-archived]').checked ? '' : '1' };
-    location.hash = `#/products${qs(p)}`;
+    <div class="pgrid" data-grid></div>`;
+  const draw = () => {
+    const q = st.q.toLowerCase();
+    let list = rows.filter((r) => (st.archived || !r.archived) && (!st.status || r.status === st.status) && (!st.category || r.category === st.category)
+      && (!q || [r.name, r.sku, r.category].some((v) => String(v || '').toLowerCase().includes(q))));
+    const by = { name: (a, b) => a.name.localeCompare(b.name), newest: (a, b) => String(b.created_date).localeCompare(String(a.created_date)), price: (a, b) => (b.price ?? -1) - (a.price ?? -1), stock: (a, b) => b.available - a.available };
+    list = [...list].sort(by[st.sort] || by.name);
+    el.querySelector('[data-grid]').innerHTML = list.length ? list.map((r) => `<a class="pcard${r.archived ? ' archived' : ''}" href="#/products/${r.id}">
+        <div class="pcard-img">${productThumb({ ...r, has_image: r.has_image }, 'pimg')}</div>
+        <div class="pcard-body">
+          <div class="pcard-name">${esc(r.name)}${demoTag(r)}</div>
+          <div class="muted small"><span class="mono">${esc(r.sku)}</span>${r.category ? ` · ${esc(r.category)}` : ''}</div>
+          <div class="pcard-price">${r.price !== null ? inr(r.price) : '<span class="muted small">No price set</span>'}</div>
+          <div class="pcard-foot">${stockTag(r.stock_status)} <span class="small">${n(r.available, 0)} available${r.reserved ? ` · ${n(r.reserved, 0)} reserved` : ''}</span></div>
+          <div class="pcard-foot">${statusTag(r.status)}</div>
+        </div></a>`).join('')
+      : `<div class="empty card" style="grid-column:1/-1">${rows.length ? 'No products match these filters.' : 'No products yet. Click “Add product” to add your first one.'}</div>`;
   };
-  el.querySelectorAll('[data-f]').forEach((s) => s.addEventListener('change', go));
-  el.querySelector('[data-hide-archived]').addEventListener('change', go);
+  draw();
+  const sync = () => history.replaceState(null, '', `#/products${qs({ q: st.q, status: st.status, category: st.category, sort: st.sort === 'name' ? '' : st.sort, archived: st.archived ? '1' : '' })}`);
+  el.querySelectorAll('[data-f]').forEach((x) => x.addEventListener(x.type === 'search' ? 'input' : 'change', () => {
+    st[x.dataset.f] = x.type === 'checkbox' ? x.checked : x.value; draw(); sync();
+  }));
+  el.querySelector('[data-new]').addEventListener('click', () => openProductForm(null));
 }
+
+const skuFrom = (name) => `${String(name || 'ITEM').toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 18) || 'ITEM'}-${Math.random().toString(36).slice(2, 5).toUpperCase()}`;
 
 async function openProductForm(p) {
   const all = await store.products();
   const cats = [...new Set(all.map((r) => r.category).filter(Boolean))].sort();
-  let image = p?.image || null;
+  let image = null; // only sent when a new main photo is chosen
   const fields = [
-    { key: 'sku', label: 'SKU / product ID', required: true, help: 'Unique, e.g. LAMP-RIPPLE-01' },
     { key: 'name', label: 'Product name', required: true },
-    { key: 'category', label: 'Category', placeholder: 'Lamps, Organisers, Home decor…' },
+    { key: 'sku', label: 'SKU / product ID', help: p ? 'Must be unique.' : 'Leave blank to create one from the name.' },
+    { key: 'category', label: 'Category', placeholder: cats.length ? cats.slice(0, 3).join(', ') : 'Lamps, Organisers, Home decor…' },
+    { key: 'selling_price', label: 'Selling price', type: 'money', min: 0, help: 'Pre-fills new orders.' },
+    { key: 'min_stock', label: 'Low-stock level', type: 'number', min: 0, step: 1, help: 'Alert when available units reach this.' },
     { key: 'status', label: 'Status', type: 'select', blank: false, options: Object.entries(STATUS_LABEL) },
-    { key: 'created_date', label: 'Date added', type: 'date', required: true },
-    ...(p ? [] : [{ key: 'design_version', label: 'Design version', required: true, help: 'You can add more versions later.' }]),
-    { key: 'target_margin_pct', label: 'Target margin', type: 'pct', min: 0, max: 99.99, help: 'Optional. Leave blank to use settings/channel targets.' },
     { key: 'description', label: 'Description', type: 'textarea', wide: true },
-    { html: `<div class="wide"><label class="field">Product image<input type="file" accept="image/*" data-image></label><div data-preview style="margin-top:6px">${image ? `<img src="${esc(image)}" class="thumb" style="width:80px;height:80px"> <button type="button" class="btn-sm" data-clear-img>Remove</button>` : ''}</div></div>` },
+    { html: `<div class="wide"><label class="field">${p ? 'Replace main photo' : 'Photo'}<input type="file" accept="image/*" data-image></label><div data-preview style="margin-top:6px">${p?.image ? `<img src="/api/products/${p.id}/photo?v=${encodeURIComponent(p.updated_at)}" class="thumb" style="width:80px;height:80px">` : ''}</div><span class="help muted small">Add more photos on the product page.</span></div>` },
+    { key: 'created_date', label: 'Date added', type: 'date' },
+    { key: 'target_margin_pct', label: 'Target margin (optional)', type: 'pct', min: 0, max: 99.99, help: 'Used by the costing tools.' },
   ];
-  openForm({
-    title: p ? `Edit ${p.name}` : 'New product',
-    fields, values: p || { status: 'designing', created_date: today(), design_version: 'v1' },
-    submitLabel: p ? 'Save changes' : 'Create product',
-    intro: p ? '' : '<p class="muted small">A cost sheet is created from your Settings defaults. Fill in the costing on the next screen.</p>',
+  const m = openForm({
+    title: p ? `Edit ${p.name}` : 'Add product',
+    fields, values: p ? { ...p, image: undefined } : { status: 'active', created_date: today(), min_stock: 0 },
+    submitLabel: p ? 'Save changes' : 'Add product',
     async onSubmit(v, close) {
-      const body = { ...v, image };
+      const body = { ...v, sku: v.sku || (p ? p.sku : skuFrom(v.name)), created_date: v.created_date || today(), min_stock: v.min_stock ?? 0 };
+      if (image) body.image = image;
       const r = p ? await PUT(`/api/products/${p.id}`, body) : await POST('/api/products', body);
       invalidate('products');
       close();
-      toast(p ? 'Product updated.' : 'Product created.');
-      location.hash = `#/products/${r.id}/${p ? 'overview' : 'costing'}`;
-      if (p) (await import('../main.js')).rerender();
+      toast(p ? 'Product updated.' : 'Product added.');
+      if (p) (await import('../main.js')).rerender(); else location.hash = `#/products/${r.id}`;
     },
-  }).el.addEventListener('change', async (e) => {
+  });
+  m.el.addEventListener('change', async (e) => {
     if (e.target.matches('[data-image]') && e.target.files[0]) {
-      try { image = await resizeImage(e.target.files[0]); e.target.closest('.wide').querySelector('[data-preview]').innerHTML = `<img src="${image}" class="thumb" style="width:80px;height:80px">`; } catch (err) { toast(err.message, 'error'); }
+      try { image = await resizeImage(e.target.files[0], 1200); m.el.querySelector('[data-preview]').innerHTML = `<img src="${image}" class="thumb" style="width:80px;height:80px">`; } catch (err) { toast(err.message, 'error'); }
     }
   });
-  document.querySelector('[data-clear-img]')?.addEventListener('click', (e) => { image = null; e.target.parentElement.innerHTML = '<span class="muted small">Image will be removed.</span>'; });
-  void cats;
 }
 
 const TABS = [['overview', 'Overview'], ['costing', 'Costing'], ['pricing', 'Pricing'], ['history', 'History'], ['design', 'Design versions'], ['production', 'Production']];
@@ -92,7 +98,7 @@ async function renderDetail(el, id, tab) {
   const p = await GET(`/api/products/${id}`);
   const rev = p.revisions.find((r) => r.id === p.current_revision_id);
   el.innerHTML = `${pageHead(`${esc(p.name)}${demoTag(p)}`, {
-    crumbs: `<a href="#/products">Products</a> / <span class="mono">${esc(p.sku)}</span>`,
+    crumbs: `<a href="#/products">Product Catalogue</a> / <span class="mono">${esc(p.sku)}</span>`,
     sub: `${statusTag(p.status)} ${esc(p.category || '')} · design ${esc(rev?.version || '—')} · cost sheet v${p.current?.version_no ?? '—'}`,
     actions: `<button data-act="edit">Edit details</button><button data-act="dup">Duplicate</button>${p.archived ? '<button data-act="unarchive">Unarchive</button>' : '<button data-act="archive">Archive</button>'}<button class="btn-danger" data-act="delete">Delete</button>`,
   })}
@@ -122,23 +128,35 @@ async function renderDetail(el, id, tab) {
   await (tabs[tab] || tabOverview)(box, p, () => renderDetail(el, id, tab));
 }
 
-function tabOverview(box, p) {
+function tabOverview(box, p, reload) {
   const c = p.current?.result, live = p.live;
   const prices = live?.pricing || [];
   const max = Math.max(1, ...(c?.breakdown || []).map((x) => x.perUnit || 0));
+  const photos = [...(p.image ? [{ main: true, src: `/api/products/${p.id}/photo?v=${encodeURIComponent(p.updated_at)}` }] : []), ...p.images.map((im) => ({ id: im.id, src: `/api/product-images/${im.id}` }))];
   box.innerHTML = `
-  ${live && Math.abs(live.delta) > 0.004 ? `<div class="notice warn">Catalogue prices have changed since the last save: cost is now <b>${inr(live.liveDirect)}</b> vs saved <b>${inr(live.savedDirect)}</b> (${inrSigned(live.delta)}). The saved version is unchanged. <a href="#/products/${p.id}/costing">Review and save a new version →</a></div>` : ''}
+  ${live && Math.abs(live.delta) > 0.004 ? `<div class="notice warn">Material prices have changed since the last costing save: cost is now <b>${inr(live.liveDirect)}</b> vs saved <b>${inr(live.savedDirect)}</b> (${inrSigned(live.delta)}). <a href="#/products/${p.id}/costing">Review and save a new version →</a></div>` : ''}
   <div class="grid g2">
     <div class="card">
-      <div class="product-hero">${p.image ? `<img src="${esc(p.image)}" alt="">` : '<div class="ph">No image</div>'}
-        <div><dl class="kv">
-          <dt>SKU</dt><dd class="mono">${esc(p.sku)}</dd><dt>Category</dt><dd>${esc(p.category || '—')}</dd>
-          <dt>Status</dt><dd>${statusTag(p.status)}</dd><dt>Added</dt><dd>${date(p.created_date)}</dd>
-          <dt>Design</dt><dd>${esc(p.revisions.find((r) => r.id === p.current_revision_id)?.version || '—')} (${p.revisions.length} version${p.revisions.length === 1 ? '' : 's'})</dd>
-          <dt>In stock</dt><dd>${n(p.stock.onHand, 0)} units ${p.stock.onHand ? `· valued ${inr(p.stock.value)} ${actualTag()}` : ''}</dd>
-        </dl></div></div>
-      ${p.description ? `<p style="margin-top:12px">${esc(p.description)}</p>` : ''}
+      <div class="gallery">
+        <div class="gallery-main">${photos.length ? `<img src="${photos[0].src}" alt="" data-main>` : '<div class="ph">No photo yet</div>'}</div>
+        <div class="gallery-strip">${photos.map((ph, i) => `<button class="gthumb${i === 0 ? ' sel' : ''}" data-show="${esc(ph.src)}" title="${ph.main ? 'Main photo' : 'Photo'}"><img src="${ph.src}" alt=""></button>`).join('')}
+          <label class="gthumb add" title="Add photo"><input type="file" accept="image/*" multiple data-add-photo hidden>+</label></div>
+        <div class="actions small" data-photo-actions></div>
+      </div>
+      ${p.description ? `<p style="margin-top:14px">${esc(p.description)}</p>` : ''}
     </div>
+    <div class="card"><dl class="kv">
+      <dt>SKU</dt><dd class="mono">${esc(p.sku)}</dd><dt>Category</dt><dd>${esc(p.category || '—')}</dd>
+      <dt>Status</dt><dd>${statusTag(p.status)}</dd>
+      <dt>Selling price</dt><dd><b>${inr(p.price)}</b>${p.selling_price === null && p.price !== null ? ' <span class="muted small">from costing</span>' : ''}</dd>
+      <dt>Product cost</dt><dd>${c ? `${inr(c.totals.directPerUnit)} ${estTag('per unit · costing v' + p.current.version_no)}` : '—'}</dd>
+      <dt>Margin at this price</dt><dd>${c && p.price ? pct(((p.price - c.totals.directPerUnit) / p.price) * 100) : '—'}</dd>
+      <dt>Available stock</dt><dd>${stockTag(p.stock.status)} <b>${n(p.stock.available, 0)}</b> available · ${n(p.stock.onHand, 0)} on hand${p.stock.reserved ? ` · ${n(p.stock.reserved, 0)} reserved` : ''}</dd>
+      <dt>Low-stock level</dt><dd>${n(p.min_stock, 0)}</dd>
+      <dt>Added</dt><dd>${date(p.created_date)}</dd>
+    </dl><div class="actions" style="margin-top:14px"><button data-act2="edit">Edit details</button><a class="btn" href="#/orders/new?product=${p.id}">Create order</a><a class="btn" href="#/inventory/finished">Stock</a></div></div>
+  </div>
+  <div class="grid g2" style="margin-top:18px">
     <div class="card">
       <div class="card-head"><h3>Cost per saleable unit</h3>${estTag('Estimate · saved v' + (p.current?.version_no ?? '-'))}</div>
       ${c ? `${c.breakdown.filter((x) => x.perUnit > 0).map((x) => `<div style="margin-bottom:6px"><div class="result-row"><span class="k">${esc(x.label)}</span><span>${inr(x.perUnit)}</span></div><div class="bar ${x.classification}"><span style="width:${(x.perUnit / max) * 100}%"></span></div></div>`).join('')}
@@ -157,6 +175,33 @@ function tabOverview(box, p) {
       { label: 'Margin', render: (x) => `${pct(x.result.atActual?.netMarginPct)} ${x.result.belowTarget ? '<span class="tag warn">below target</span>' : ''}` },
     ], prices, { empty: 'No channels enabled on this product — set prices on the Costing tab.' })}
   </div>`;
+  const acts = box.querySelector('[data-photo-actions]');
+  const showActions = (src) => {
+    const ph = photos.find((x) => x.src === src);
+    acts.innerHTML = ph && !ph.main ? `<button class="btn-sm" data-main-photo="${ph.id}">Make main photo</button><button class="btn-sm btn-danger" data-del-photo="${ph.id}">Remove photo</button>` : ph ? '<span class="muted small">Main photo · shown on the catalogue card</span>' : '';
+  };
+  if (photos.length) showActions(photos[0].src);
+  box.addEventListener('click', async (e) => {
+    const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.show) {
+      box.querySelector('[data-main]').src = t.dataset.show;
+      box.querySelectorAll('.gthumb').forEach((g) => g.classList.toggle('sel', g === t));
+      showActions(t.dataset.show);
+    }
+    if (t.dataset.act2 === 'edit') openProductForm(p);
+    try {
+      if (t.dataset.mainPhoto) { await POST(`/api/product-images/${t.dataset.mainPhoto}/main`); invalidate('products'); toast('Main photo changed.'); reload(); }
+      if (t.dataset.delPhoto && await confirmDialog({ title: 'Remove this photo?', message: 'The photo is deleted from this product.', confirmLabel: 'Remove', danger: true })) {
+        await DEL(`/api/product-images/${t.dataset.delPhoto}`); toast('Photo removed.'); reload();
+      }
+    } catch (err) { showError(err); }
+  });
+  box.querySelector('[data-add-photo]').addEventListener('change', async (e) => {
+    try {
+      for (const f of e.target.files) await POST(`/api/products/${p.id}/images`, { image: await resizeImage(f, 1200) });
+      invalidate('products'); toast('Photo added.'); reload();
+    } catch (err) { showError(err); }
+  });
 }
 
 async function tabCosting(box, p, reload) {

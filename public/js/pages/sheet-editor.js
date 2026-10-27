@@ -1,7 +1,7 @@
 // Cost sheet editor: every input recalculates instantly with the shared engine.
 // Saving always creates a new immutable version on the server.
 import { computeCostSheet, computePricing, filamentCostPerGram, convertUnitCost, UNITS, CALC_METHODS, CLASSIFICATIONS, PERCENT_BASES, num } from '/shared/calc.js';
-import { esc, inr, n, pct, store, POST, toast, showError, modal, setPath, getPath, channelToCalc, estTag, ApiError, showFieldErrors, invalidate } from '../core.js';
+import { esc, inr, n, pct, store, POST, toast, showError, modal, setPath, getPath, channelToCalc, estTag, ApiError, showFieldErrors, invalidate , swatch } from '../core.js';
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
@@ -78,7 +78,7 @@ export async function mountSheetEditor(el, { product, sheet: initial, onSaved, t
           <div class="table-wrap"><table class="edit compact">
             <thead><tr><th>From catalogue</th><th>Label</th><th class="num">Spool g</th><th class="num">Spool ₹</th><th class="num">₹/g</th><th class="num">Used g / job</th><th class="num">Waste g / job</th><th class="num">Cost / job</th><th></th></tr></thead>
             <tbody>${sheet.filaments.map((f, i) => `<tr>
-              <td style="min-width:150px">${sel(`filaments.${i}.materialId`, filaments.map((x) => [x.id, x.name]), { blank: 'Manual entry', action: 'pick-filament' })}</td>
+              <td style="min-width:170px"><div class="with-swatch">${(() => { const mt = filaments.find((x) => x.id === Number(f.materialId)); return mt ? swatch(mt.colour_hex, { family: mt.colour_family, title: mt.name }) : ''; })()}${sel(`filaments.${i}.materialId`, filaments.map((x) => [x.id, x.name]), { blank: 'Manual entry', action: 'pick-filament' })}</div></td>
               <td style="min-width:120px">${inp(`filaments.${i}.label`, { type: 'text', placeholder: 'e.g. PLA white' })}</td>
               <td style="min-width:80px">${inp(`filaments.${i}.spoolWeightG`)}</td>
               <td style="min-width:90px">${inp(`filaments.${i}.spoolPrice`, { step: '0.01' })}</td>

@@ -1,20 +1,21 @@
 // Inventory: materials catalogue, stock ledger, suppliers, finished goods.
 import { UNITS, BASE_UNIT } from '/shared/calc.js';
-import { GET, POST, PUT, esc, inr, n, date, today, store, invalidate, toast, showError, openForm, confirmDialog, dataTable, simpleTable, pageHead, demoTag, opts, lineChart, actualTag, qs } from '../core.js';
+import { GET, POST, PUT, esc, inr, n, date, today, store, invalidate, toast, showError, openForm, confirmDialog, dataTable, simpleTable, pageHead, demoTag, opts, lineChart, actualTag, qs, productThumb, stockTag, swatch } from '../core.js';
 
-const TABS = [['materials', 'Materials'], ['ledger', 'Stock ledger'], ['finished', 'Finished goods'], ['suppliers', 'Suppliers']];
+const TABS = [['finished', 'Finished products'], ['materials', 'Materials'], ['ledger', 'Material movements'], ['suppliers', 'Suppliers']];
 const KIND = { filament: 'Filament', component: 'Component', packaging: 'Packaging', other: 'Other' };
 const TXN = { opening: 'Opening stock', purchase: 'Purchase', consumption: 'Consumption', wastage: 'Wastage / write-off', adjustment: 'Stock adjustment (±)' };
 
 export async function render(el, parts, query) {
   if (parts[0] === 'material' && parts[1]) return materialDetail(el, Number(parts[1]));
-  const tab = TABS.some(([k]) => k === parts[0]) ? parts[0] : 'materials';
+  const tab = TABS.some(([k]) => k === parts[0]) ? parts[0] : 'finished';
   const settings = await store.settings();
-  el.innerHTML = `${pageHead('Inventory', { sub: `Stock is valued at <b>${settings.inventory.costingMethod === 'fifo' ? 'FIFO (first in, first out)' : 'weighted-average cost'}</b>. Stock only moves when you record purchases, production or adjustments — never when you edit a cost sheet.`, actions: '<button data-txn>Record stock movement</button><button class="btn-primary" data-new-mat>+ New material</button>' })}
+  el.innerHTML = `${pageHead('Inventory', { sub: `Stock is valued at <b>${settings.inventory.costingMethod === 'fifo' ? 'FIFO (first in, first out)' : 'weighted-average cost'}</b>. Stock only moves when you record purchases, production or adjustments — never when you edit a cost sheet.`, actions: '<a class="btn" href="#/filament">Filament</a><a class="btn" href="#/production/new">Record production</a><button data-txn>Record purchase / usage</button><button class="btn-primary" data-new-mat>+ New material</button>' })}
     <nav class="tabs">${TABS.map(([k, l]) => `<a href="#/inventory/${k}" class="${tab === k ? 'active' : ''}">${l}</a>`).join('')}</nav><div data-body></div>`;
   el.querySelector('[data-new-mat]').addEventListener('click', () => materialForm(null));
   el.querySelector('[data-txn]').addEventListener('click', () => txnForm({}));
   const body = el.querySelector('[data-body]');
+  if (query.add === 'purchase') txnForm({ type: 'purchase', date: today() });
   if (tab === 'materials') return materialsTab(body);
   if (tab === 'ledger') return ledgerTab(body, query);
   if (tab === 'finished') return finishedTab(body);
@@ -30,7 +31,7 @@ async function materialsTab(body) {
     empty: 'No materials yet. Add filaments, components and packaging so cost sheets can reuse their prices.',
     columns: [
       { key: 'sku', label: 'SKU', render: (m) => `<span class="mono">${esc(m.sku)}</span>` },
-      { key: 'name', label: 'Material', render: (m) => `<b>${esc(m.name)}</b>${demoTag(m)}<div class="muted small">${esc([m.material_type, m.brand, m.colour].filter(Boolean).join(' · ') || KIND[m.kind])}</div>` },
+      { key: 'name', label: 'Material', render: (m) => `<span class="with-swatch">${m.kind === 'filament' ? swatch(m.colour_hex, { family: m.colour_family }) : ''}<span><b>${esc(m.name)}</b>${demoTag(m)}<div class="muted small">${esc([m.material_type, m.brand, m.colour].filter(Boolean).join(' · ') || KIND[m.kind])}</div></span></span>` },
       { key: 'kind', label: 'Kind', render: (m) => KIND[m.kind] },
       { key: 'current_cost', label: 'Latest cost', type: 'num', render: (m) => (m.current_cost > 0 ? `${inr(m.current_cost)}<span class="muted small">/${esc(m.unit)}</span>${m.kind === 'filament' && m.spool_price ? `<div class="muted small">${inr(m.spool_price)} / ${n(m.spool_weight_g, 0)} g spool</div>` : ''}` : '<span class="tag warn">no cost</span>') },
       { key: 'purchased', label: 'Purchased', type: 'num', render: (m) => `${n(m.purchased)} ${esc(m.unit)}` },
@@ -43,13 +44,14 @@ async function materialsTab(body) {
 }
 
 async function materialForm(m) {
-  const suppliers = await store.suppliers();
+  const [suppliers, colours] = await Promise.all([store.suppliers(), GET('/api/e/filament_colours')]);
   const fields = [
     { key: 'sku', label: 'SKU', required: true }, { key: 'name', label: 'Name', required: true },
     { key: 'kind', label: 'Kind', type: 'select', blank: false, options: Object.entries(KIND) },
     { key: 'unit', label: 'Base unit', type: 'select', blank: false, options: Object.values(BASE_UNIT).map((u) => [u, `${u} (${UNITS[u].label})`]), help: 'Filament must use grams. Purchases in kg, cm, l etc. are converted.' },
     { key: 'supplier_id', label: 'Supplier', type: 'select', options: opts(suppliers) },
-    { key: 'material_type', label: 'Material type', placeholder: 'PLA, PETG, brass, oak…' }, { key: 'brand', label: 'Brand' }, { key: 'colour', label: 'Colour' },
+    { key: 'colour_id', label: 'Filament colour (library)', type: 'select', blank: 'Not linked', options: colours.map((c) => [c.id, `${c.brand} · ${c.material} · ${c.name}`]), help: 'Filament only. Shows the colour swatch everywhere.' },
+        { key: 'material_type', label: 'Material type', placeholder: 'PLA, PETG, brass, oak…' }, { key: 'brand', label: 'Brand' }, { key: 'colour', label: 'Colour' },
     { key: 'spool_weight_g', label: 'Spool weight (filament)', type: 'number', unit: 'g', min: 0 },
     { key: 'spool_price', label: 'Spool price (filament)', type: 'money', min: 0, help: 'Cost per gram = spool price ÷ spool weight.' },
     { key: 'current_cost', label: 'Cost per base unit (non-filament)', type: 'number', unit: '₹', min: 0, step: '0.0001' },
@@ -153,20 +155,42 @@ async function ledgerTab(body, query) {
 }
 
 async function finishedTab(body) {
-  const rows = await GET('/api/finished');
-  body.innerHTML = `<div class="notice">Finished goods enter stock when a production batch is completed and leave when an order is dispatched. Use an adjustment for counts, damage or gifts.</div><div class="actions" style="margin-bottom:10px"><button data-adj>Stock adjustment</button></div><div data-t></div>`;
+  const [rows, moves] = await Promise.all([GET('/api/finished'), GET('/api/finished/txns')]);
+  const MOVE = { production: 'Production', sale: 'Shipped on order', return: 'Returned / restocked', adjustment: 'Adjustment', opening: 'Opening stock' };
+  body.innerHTML = `<div class="notice">Finished stock goes up when a production batch is completed or an order is returned, and down when an order ships. Confirmed and processing orders reserve units without removing them. Use an adjustment for counts, damage or gifts.</div>
+    <div class="actions" style="margin-bottom:12px"><button data-adj>Stock adjustment</button><a class="btn" href="#/production/new">Record production</a></div><div data-t></div>
+    <div class="card" style="margin-top:18px"><div class="card-head"><h3>Stock movement history</h3></div><div data-m></div></div>`;
   dataTable(body.querySelector('[data-t]'), {
-    rows, onRowClick: (p) => { location.hash = `#/products/${p.id}/production`; },
-    empty: 'No finished goods recorded yet. Complete a production batch to add stock.',
-    columns: [{ key: 'sku', label: 'SKU' }, { key: 'name', label: 'Product' }, { key: 'on_hand', label: 'On hand', type: 'num', dp: 0 }, { key: 'avg_cost', label: 'Unit cost', type: 'money' }, { key: 'value', label: 'Value', type: 'money' }],
+    rows, onRowClick: (p) => { location.hash = `#/products/${p.id}`; },
+    empty: 'No products yet.',
+    columns: [
+      { key: 'name', label: 'Product', render: (p) => `<span class="with-swatch">${productThumb(p)}<span><b>${esc(p.name)}</b><div class="muted small mono">${esc(p.sku)}</div></span></span>` },
+      { key: 'available', label: 'Available', type: 'num', dp: 0, render: (p) => `<b>${n(p.available, 0)}</b>` },
+      { key: 'reserved', label: 'Reserved', type: 'num', dp: 0 },
+      { key: 'on_hand', label: 'On hand', type: 'num', dp: 0 },
+      { key: 'min_stock', label: 'Low-stock level', type: 'num', dp: 0 },
+      { key: 'stock_status', label: 'Status', render: (p) => stockTag(p.stock_status) },
+      { key: 'value', label: 'Stock value', type: 'money' },
+    ],
+  });
+  dataTable(body.querySelector('[data-m]'), {
+    rows: moves, empty: 'No stock movements yet.', rowClass: (t) => (t.voided ? 'muted-row' : ''),
+    columns: [
+      { key: 'date', label: 'Date', type: 'date' },
+      { key: 'product_name', label: 'Product' },
+      { key: 'type', label: 'Movement', render: (t) => `${esc(MOVE[t.type] || t.type)}${t.voided ? ' <span class="tag">void</span>' : ''}` },
+      { key: 'qty', label: 'Units', type: 'num', dp: 0, render: (t) => `<span class="${t.qty < 0 ? 'neg' : 'pos'}">${t.qty > 0 ? '+' : ''}${n(t.qty, 0)}</span>` },
+      { key: 'ref', label: 'Reference', render: (t) => (t.order_no ? `<a href="#/orders/${t.order_id}">${esc(t.order_no)}</a>` : t.batch_code ? `<a href="#/production/${t.batch_id}">${esc(t.batch_code)}</a>` : esc(t.notes || '')) },
+      { key: 'unit_cost', label: 'Unit cost', type: 'money' },
+    ],
   });
   body.querySelector('[data-adj]').addEventListener('click', async () => {
     const products = await store.products();
     openForm({
-      title: 'Finished-goods adjustment',
-      fields: [{ key: 'product_id', label: 'Product', type: 'select', required: true, options: opts(products) }, { key: 'qty', label: 'Quantity (+ add / − remove)', type: 'number', required: true, step: 1 }, { key: 'unit_cost', label: 'Unit cost for additions', type: 'money', help: 'Blank = current average or cost-sheet estimate.' }, { key: 'date', label: 'Date', type: 'date', required: true }, { key: 'notes', label: 'Reason', required: true, wide: true }],
+      title: 'Finished-stock adjustment',
+      fields: [{ key: 'product_id', label: 'Product', type: 'select', required: true, options: opts(products) }, { key: 'qty', label: 'Units (+ add / − remove)', type: 'number', required: true, step: 1 }, { key: 'unit_cost', label: 'Unit cost for additions', type: 'money', help: 'Blank = current average or the costing estimate.' }, { key: 'date', label: 'Date', type: 'date', required: true }, { key: 'notes', label: 'Reason', required: true, wide: true }],
       values: { date: today() },
-      async onSubmit(v, close) { await POST('/api/finished/adjust', v); close(); toast('Adjustment recorded.'); finishedTab(body); },
+      async onSubmit(v, close) { await POST('/api/finished/adjust', v); invalidate('products'); close(); toast('Adjustment recorded.'); finishedTab(body); },
     });
   });
 }

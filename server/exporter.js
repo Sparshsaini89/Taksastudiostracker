@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { deflateRawSync } from 'node:zlib';
 import { writeFileSync, readdirSync, statSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, basename } from 'node:path';
-import { TABLES, SCHEMA_VERSION, now } from './db.js';
+import { TABLES, SCHEMA_VERSION, V1_TO_V2_SQL, now } from './db.js';
 import { HttpError } from './services.js';
 
 // ---------------------------------------------------------------- CSV
@@ -153,6 +153,7 @@ export function restoreBackup(db, backup, backupDir) {
     db.tx(() => {
       for (const t of [...TABLES].reverse()) db.run(`DELETE FROM ${t}`);
       for (const t of TABLES) for (const row of backup.tables[t] || []) db.insert(t, row);
+      if ((backup.schemaVersion || 1) < 2) for (const sql of V1_TO_V2_SQL) db.exec(sql);
       const fk = db.raw.prepare('PRAGMA foreign_key_check').all();
       if (fk.length) throw new HttpError(400, `Backup has ${fk.length} broken references. Nothing was changed.`);
       db.insert('backup_log', { ts: now(), kind: 'restore', file: null, checksum: backup.checksum, counts: JSON.stringify(backup.counts), note: `Restored backup created ${backup.createdAt}. Safety copy: ${safety.file}` });

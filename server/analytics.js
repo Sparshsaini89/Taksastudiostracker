@@ -10,16 +10,17 @@ const parse = (s, fb = null) => { try { return s ? JSON.parse(s) : fb; } catch {
 export function createAnalytics(svc) {
   const { db } = svc;
 
+  // Each order with its calculated totals. calc.date is the sale date for recognized orders
+  // (Settings → recognition rule) and the order date otherwise; from/to filter on it.
   function orderCalcRows({ from, to, channelId } = {}) {
     const w = ['o.voided = 0'], p = [];
-    if (from) { w.push('o.date >= ?'); p.push(from); }
-    if (to) { w.push('o.date <= ?'); p.push(to); }
     if (channelId) { w.push('o.channel_id = ?'); p.push(channelId); }
     const orders = db.all(`SELECT o.*, c.name AS channel_name FROM orders o LEFT JOIN sales_channels c ON c.id = o.channel_id WHERE ${w.join(' AND ')} ORDER BY o.date`, ...p);
     return orders.map((o) => {
       const items = db.all('SELECT i.*, p.name AS product_name, p.sku, p.category FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = ?', o.id);
-      return { row: o, items, calc: svc.orderToCalc(o, items), fin: computeOrder(svc.orderToCalc(o, items)) };
-    });
+      const calc = svc.orderToCalc(o, items);
+      return { row: o, items, calc, fin: computeOrder(calc) };
+    }).filter((o) => (!from || o.calc.date >= from) && (!to || o.calc.date <= to));
   }
 
   // Split each recognized order's revenue and selling costs across its lines by merchandise value.
@@ -121,10 +122,10 @@ export function createAnalytics(svc) {
     const rule = svc.getSettings().revenue.recognition;
     const rows = orderCalcRows({ channelId });
     // recognition is per order; map to calc's shape
-    const orders = rows.map((o) => ({ ...o.calc, date: o.row.date, cancelled: !!o.row.cancelled, deliveryStatus: o.row.delivery_status, dispatchStatus: o.row.dispatch_status, paymentStatus: o.row.payment_status }));
+    const orders = rows.map((o) => ({ ...o.calc, cancelled: !!o.row.cancelled, deliveryStatus: o.row.delivery_status, dispatchStatus: o.row.dispatch_status, paymentStatus: o.row.payment_status }));
     const expenses = db.all('SELECT * FROM expenses WHERE voided = 0').map((e) => ({ date: e.date, amount: e.amount, allocation: e.allocation, spreadMonths: e.spread_months, includedInCosting: !!e.included_in_costing }));
     const s = profitSummary({ orders, expenses: channelId ? [] : expenses, from, to, rule });
-    const estimateLines = rows.filter((o) => (!from || o.row.date >= from) && (!to || o.row.date <= to) && svc.isRecognizedRow(o.row, rule)).reduce((a, o) => a + o.items.filter((i) => i.cost_source === 'estimate').length, 0);
+    const estimateLines = rows.filter((o) => (!from || o.calc.date >= from) && (!to || o.calc.date <= to) && svc.isRecognizedRow(o.row, rule)).reduce((a, o) => a + o.items.filter((i) => i.cost_source === 'estimate').length, 0);
     return { ...s, recognition_rule: rule, cogs_estimated_lines: estimateLines, expenses_excluded_by_channel_filter: !!channelId };
   }
 
@@ -168,6 +169,43 @@ export function createAnalytics(svc) {
       alerts: { count: alerts.length, top: alerts.slice(0, 8) },
     };
   }
+
+  // ---------------- home dashboard (every figure from saved records)
+  const OPEN = ['pending', 'confirmed', 'processing', 'shipped'];
+  function lowStock() {
+    const products = svc.finishedGoods().filter((p) => !p.archived && p.min_stock > 0 && p.stock_status !== 'ok')
+      .map((p) => ({ kind: 'product', id: p.id, name: p.name, sku: p.sku, available: p.available, min: p.min_stock, unit: 'pcs', status: p.stock_status }));
+    const materials = svc.listMaterials().filter((m) => m.low_stock)
+      .map((m) => ({ kind: 'material', id: m.id, name: m.name, sku: m.sku, available: round(m.on_hand, 2), min: m.min_stock, unit: m.unit, status: m.on_hand <= 0 ? 'out' : 'low' }));
+    return [...products, ...materials];
+  }
+  function home({ from, to } = {}) {
+    const orders = db.all('SELECT status FROM orders WHERE voided = 0');
+    const count = (list) => orders.filter((o) => list.includes(o.status)).length;
+    const s = actualSummary({ from, to });
+    const exp = expenseRows({ from, to }).filter((e) => e.portion > 0);
+    const expensesTotal = money(exp.reduce((a, e) => a + e.portion, 0));
+    const sales = svc.listSales({ from, to });
+    const missing = [];
+    if (s.cogs_estimated_lines) missing.push(`${s.cogs_estimated_lines} sold line${s.cogs_estimated_lines === 1 ? '' : 's'} costed from cost-sheet estimates (no production recorded)`);
+    if (!exp.length) missing.push('no expenses recorded in this period');
+    return {
+      period: { from: from || null, to: to || null }, recognition_rule: s.recognition_rule,
+      products: db.get('SELECT COUNT(*) AS n FROM products WHERE archived = 0').n,
+      orders: { total: orders.length, pending: count(OPEN), completed: count(['delivered']), cancelled: count(['cancelled']), returned: count(['returned']) },
+      sales: { net: s.revenue, count: s.recognizedOrders, charged: money(sales.reduce((a, o) => a + o.financials.customerTotal, 0)), refunds: money(sales.reduce((a, o) => a + o.financials.refunds, 0)) },
+      expenses: { total: expensesTotal, operating: s.operatingExpenses, in_costing: s.excludedAsInCosting },
+      profit: { cogs: s.cogs, gross: s.grossProfit, selling: s.variableSelling, operating: s.operatingProfit, missing },
+      low_stock: lowStock(),
+      recent_orders: svc.listOrders().slice(0, 6).map(slimOrder),
+      recent_sales: sales.slice(0, 6).map(slimOrder),
+      recent_expenses: svc.listEntity('expenses').slice(0, 6),
+    };
+  }
+  const slimOrder = (o) => ({
+    id: o.id, order_no: o.order_no, date: o.date, sale_date: o.sale_date, customer: o.customer_ref, status: o.status, payment_status: o.payment_status,
+    items: o.items.map((i) => `${i.qty}× ${i.product_name}`).join(', '), total: o.financials.customerTotal, net: o.financials.netRevenue, is_demo: o.is_demo,
+  });
 
   function getAlerts() {
     const s = svc.getSettings().alerts;
@@ -225,9 +263,95 @@ export function createAnalytics(svc) {
 
   // ---------------- reports
   const col = (key, label, type = 'text') => ({ key, label, type });
+  const monthKey = (d) => d.slice(0, 7);
   function report(type, params = {}) {
     const { from, to } = params;
+    const rule = svc.getSettings().revenue.recognition;
     switch (type) {
+      case 'summary': {
+        // Business performance from recorded transactions; the page shows these as cards.
+        const s = actualSummary(params);
+        const sales = svc.listSales(params);
+        const discounts = sales.reduce((a, o) => a + o.financials.discounts, 0);
+        const refunds = sales.reduce((a, o) => a + o.financials.refunds, 0);
+        const cash = orderCalcRows({}).filter((o) => !o.row.cancelled).reduce((a, o) => {
+          const d = o.row.paid_date || o.row.date;
+          return (!from || d >= from) && (!to || d <= to) ? a + num(o.row.amount_paid) - num(o.row.refund_amount) : a;
+        }, 0);
+        const fg = svc.finishedGoods();
+        const low = lowStock();
+        const incomplete = [];
+        if (s.cogs_estimated_lines) incomplete.push(`Cost of goods for ${s.cogs_estimated_lines} sold line(s) is a cost-sheet estimate because no production was recorded.`);
+        if (!expenseRows(params).some((e) => e.portion > 0)) incomplete.push('No expenses are recorded for this period, so operating profit leaves them out.');
+        const rows = [
+          { line: 'Sales (net of tax, discounts and refunds)', value: s.revenue, kind: 'revenue' },
+          { line: 'Discounts given', value: money(discounts), kind: 'info' },
+          { line: 'Refunds', value: money(refunds), kind: 'info' },
+          { line: 'Cost of goods sold', value: s.cogs, kind: s.cogs_estimated_lines ? 'estimate' : 'actual' },
+          { line: 'Gross profit', value: s.grossProfit, kind: s.cogs_estimated_lines ? 'estimate' : 'actual' },
+          { line: 'Selling costs (fees, shipping, packaging on orders)', value: s.variableSelling, kind: 'actual' },
+          { line: 'Operating expenses recorded', value: s.operatingExpenses, kind: 'actual' },
+          { line: 'Operating profit', value: s.operatingProfit, kind: incomplete.length ? 'incomplete' : 'actual' },
+          { line: 'Cash collected (payments received less refunds)', value: money(cash), kind: 'cash' },
+          { line: 'Not yet counted as sales (open orders)', value: s.pendingRevenue, kind: 'info' },
+          { line: 'Expenses already inside product costs (excluded)', value: s.excludedAsInCosting, kind: 'info' },
+        ];
+        return {
+          title: 'Business summary', incomplete,
+          notes: `Sales count when an order is ${rule}. Cash collected is by payment date and can differ from sales.`,
+          stock: { finished_units: fg.reduce((a, p) => a + Math.max(0, p.on_hand), 0), reserved_units: fg.reduce((a, p) => a + p.reserved, 0), low_count: low.length },
+          columns: [col('line', 'Line'), col('value', 'Amount', 'money'), col('kind', 'Basis')], rows,
+        };
+      }
+      case 'orders': {
+        const rows = svc.listOrders({ from, to, channelId: params.channelId }).map((o) => ({
+          order_no: o.order_no, date: o.date, customer: o.customer_ref, channel: o.channel_name, status: o.status, payment: o.payment_status,
+          items: o.items.map((i) => `${i.qty}× ${i.product_name}`).join(', '), units: o.items.reduce((a, i) => a + i.qty, 0),
+          total: o.financials.customerTotal, paid: o.amount_paid, due: o.financials.amountDue, counted_as_sale: o.recognized,
+        }));
+        const by = Object.fromEntries(['pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled', 'returned'].map((k) => [k, rows.filter((r) => r.status === k).length]));
+        return { title: 'Order report', notes: 'Orders placed in the period (by order date), whatever their status.', chart: { type: 'bars', label: 'Orders by status', data: Object.entries(by).map(([k, v]) => ({ label: k, value: v })), money: false },
+          columns: [col('order_no', 'Order'), col('date', 'Date', 'date'), col('customer', 'Customer'), col('channel', 'Channel'), col('status', 'Status'), col('payment', 'Payment'), col('items', 'Items'), col('units', 'Units', 'num'), col('total', 'Order total', 'money'), col('paid', 'Paid', 'money'), col('due', 'Due', 'money'), col('counted_as_sale', 'Counted as sale', 'bool')], rows };
+      }
+      case 'sales': {
+        const rows = svc.listSales({ from, to, productId: params.productId, channelId: params.channelId, paymentStatus: params.paymentStatus }).map((o) => ({
+          order_no: o.order_no, sale_date: o.sale_date, customer: o.customer_ref, channel: o.channel_name, items: o.items.map((i) => `${i.qty}× ${i.product_name}`).join(', '),
+          units: o.items.reduce((a, i) => a + i.qty - i.returned_qty, 0), discounts: o.financials.discounts, charged: o.financials.customerTotal, refunds: o.financials.refunds,
+          net: o.financials.netRevenue, cogs: o.financials.cogs, gross: o.financials.grossProfit, payment: o.payment_status,
+          cogs_basis: o.items.some((i) => i.cost_source === 'estimate') ? 'estimate' : 'actual',
+        }));
+        return { title: 'Sales report', notes: `Orders counted as sales (rule: ${rule}), by sale date. Net = charged − tax − refunds.`,
+          columns: [col('order_no', 'Order'), col('sale_date', 'Sale date', 'date'), col('customer', 'Customer'), col('channel', 'Channel'), col('items', 'Products'), col('units', 'Units', 'num'), col('charged', 'Charged', 'money'), col('discounts', 'Discounts', 'money'), col('refunds', 'Refunds', 'money'), col('net', 'Net sales', 'money'), col('cogs', 'COGS', 'money'), col('gross', 'Gross profit', 'money'), col('cogs_basis', 'COGS basis'), col('payment', 'Payment')], rows };
+      }
+      case 'product-sales': {
+        const rows = productActuals(params).map((r) => ({ sku: r.sku, name: r.name, category: r.category, qty: r.qty, revenue: r.revenue })).sort((a, b) => b.revenue - a.revenue);
+        return { title: 'Product-wise sales', notes: 'Units and net sales per product from orders counted as sales. Order-level discounts and refunds are shared across lines by value.',
+          chart: { type: 'bars', label: 'Net sales by product', data: rows.slice(0, 12).map((r) => ({ label: r.name, value: r.revenue })), money: true },
+          columns: [col('sku', 'SKU'), col('name', 'Product'), col('category', 'Category'), col('qty', 'Units sold', 'num'), col('revenue', 'Net sales', 'money')], rows };
+      }
+      case 'monthly': {
+        const sales = orderCalcRows(params).filter((o) => svc.isRecognizedRow(o.row, rule));
+        const exp = expenseRows(params);
+        const months = new Set([...sales.map((o) => monthKey(o.calc.date)), ...exp.filter((e) => e.portion > 0).map((e) => monthKey(e.date))]);
+        const rows = [...months].sort().map((m) => {
+          const ms = sales.filter((o) => monthKey(o.calc.date) === m);
+          const start = `${m}-01`, end = `${m}-31`;
+          const lo = from && from > start ? from : start, hi = to && to < end ? to : end;
+          let opex = 0;
+          for (const e of exp) if (!e.included_in_costing) opex += expenseInPeriod({ ...e, spreadMonths: e.spread_months }, lo, hi);
+          const net = ms.reduce((a, o) => a + o.fin.netRevenue, 0), cogs = ms.reduce((a, o) => a + o.fin.cogs, 0), sell = ms.reduce((a, o) => a + o.fin.variableSelling, 0);
+          return { month: m, orders: ms.length, sales: money(net), discounts: money(ms.reduce((a, o) => a + o.fin.discounts, 0)), refunds: money(ms.reduce((a, o) => a + o.fin.refunds, 0)), cogs: money(cogs), gross: money(net - cogs), selling: money(sell), expenses: money(opex), operating: money(net - cogs - sell - opex) };
+        });
+        return { title: 'Monthly business summary', notes: 'Sales by sale date; expenses by their date (spread expenses split across months).',
+          chart: { type: 'bars', label: 'Net sales vs expenses', data: rows.map((r) => ({ label: r.month, value: r.sales, value2: r.expenses })), money: true, legend: ['Net sales', 'Expenses'] },
+          columns: [col('month', 'Month'), col('orders', 'Sales', 'num'), col('sales', 'Net sales', 'money'), col('discounts', 'Discounts', 'money'), col('refunds', 'Refunds', 'money'), col('cogs', 'COGS', 'money'), col('gross', 'Gross profit', 'money'), col('selling', 'Selling costs', 'money'), col('expenses', 'Operating expenses', 'money'), col('operating', 'Operating profit', 'money')], rows };
+      }
+      case 'stock': {
+        const fg = svc.finishedGoods().filter((p) => !p.archived).map((p) => ({ type: 'Product', sku: p.sku, name: p.name, unit: 'pcs', on_hand: p.on_hand, reserved: p.reserved, available: p.available, min: p.min_stock, status: p.stock_status, value: p.value }));
+        const mats = svc.listMaterials().map((m) => ({ type: 'Material', sku: m.sku, name: m.name, unit: m.unit, on_hand: round(m.on_hand, 2), reserved: 0, available: round(m.on_hand, 2), min: m.min_stock, status: m.on_hand <= 0 ? 'out' : m.low_stock ? 'low' : 'ok', value: m.stock_value }));
+        return { title: 'Inventory report', notes: 'Current quantities (date filters do not apply). Available = on hand − reserved for confirmed orders.',
+          columns: [col('type', 'Type'), col('sku', 'SKU'), col('name', 'Item'), col('unit', 'Unit'), col('on_hand', 'On hand', 'num'), col('reserved', 'Reserved', 'num'), col('available', 'Available', 'num'), col('min', 'Low-stock level', 'num'), col('status', 'Status'), col('value', 'Stock value', 'money')], rows: [...fg, ...mats] };
+      }
       case 'product-costs': {
         const rows = estimatedProducts(params).map((p) => ({ ...p, change_vs_original: p.original_cost !== null ? money(num(p.saved_cost) - num(p.original_cost)) : null }));
         return { title: 'Product cost report (estimates)', notes: 'Saved cost = latest saved cost sheet. Cost now = recalculated with current catalogue prices.', columns: [col('sku', 'SKU'), col('name', 'Product'), col('category', 'Category'), col('status', 'Status'), col('original_cost', 'Original cost', 'money'), col('saved_cost', 'Saved cost', 'money'), col('cost', 'Cost now', 'money'), col('change_vs_original', 'Change vs original', 'money'), col('channel', 'Channel'), col('actual_price', 'Actual price', 'money'), col('target_price', 'Target price', 'money'), col('margin_pct', 'Est. margin %', 'pct'), col('below_target', 'Below target', 'bool')], rows };
@@ -277,14 +401,13 @@ export function createAnalytics(svc) {
         const rows = [...ids].map((id) => { const a = act.find((x) => x.product_id === id) || {}; const e = est.get(id) || {}; return { sku: e.sku || a.sku, name: e.name || a.name, qty: a.qty || 0, revenue: a.revenue ?? 0, cogs: a.cogs ?? 0, gross_profit: a.gross_profit ?? 0, contribution: a.contribution ?? 0, actual_margin: a.margin_pct ?? null, cogs_estimates: a.estimatedCostLines || 0, est_margin: e.margin_pct ?? null }; });
         return { title: 'Product profitability', notes: 'Actual columns come from recognized orders only. "Est. margin" is a cost-sheet estimate. "COGS estimate lines" counts order lines costed from the cost sheet because no production was recorded.', columns: [col('sku', 'SKU'), col('name', 'Product'), col('qty', 'Units sold', 'num'), col('revenue', 'Actual revenue', 'money'), col('cogs', 'Actual COGS', 'money'), col('gross_profit', 'Gross profit', 'money'), col('contribution', 'Contribution', 'money'), col('actual_margin', 'Actual margin %', 'pct'), col('cogs_estimates', 'COGS estimate lines', 'num'), col('est_margin', 'Est. margin %', 'pct')], rows };
       }
-      case 'sales': {
-        const rule = svc.getSettings().revenue.recognition;
-        const rows = orderCalcRows(params).map((o) => ({ order_no: o.row.order_no, date: o.row.date, channel: o.row.channel_name, customer: o.row.customer_ref, status: o.row.cancelled ? 'cancelled' : `${o.row.dispatch_status}/${o.row.delivery_status}`, payment: o.row.payment_status, recognized: svc.isRecognizedRow(o.row, rule), customer_total: o.fin.customerTotal, tax: o.fin.taxCollected, net_revenue: o.fin.netRevenue, cogs: o.fin.cogs, selling: o.fin.variableSelling, contribution: o.fin.contribution, refunds: o.fin.refunds, due: o.fin.amountDue }));
-        return { title: 'Sales report', notes: `Revenue is recognized when an order is ${rule}.`, columns: [col('order_no', 'Order'), col('date', 'Date'), col('channel', 'Channel'), col('customer', 'Customer'), col('status', 'Status'), col('payment', 'Payment'), col('recognized', 'Recognized', 'bool'), col('customer_total', 'Charged', 'money'), col('tax', 'Tax', 'money'), col('net_revenue', 'Net revenue', 'money'), col('cogs', 'COGS', 'money'), col('selling', 'Selling costs', 'money'), col('contribution', 'Contribution', 'money'), col('refunds', 'Refunds', 'money'), col('due', 'Due', 'money')], rows };
-      }
       case 'expenses': {
-        const rows = expenseRows({ from, to }).filter((e) => e.portion > 0 || (!from && !to)).map((e) => ({ date: e.date, category: e.category, supplier: e.supplier, amount: e.amount, allocation: e.allocation === 'spread' ? `spread ${e.spread_months} mo` : e.allocation, in_period: e.portion, in_costing: !!e.included_in_costing, status: e.payment_status, notes: e.notes }));
-        return { title: 'Expense report', notes: 'Expenses marked "in costing" are already recovered through cost sheets and are excluded from operating expenses.', columns: [col('date', 'Date'), col('category', 'Category'), col('supplier', 'Supplier'), col('amount', 'Amount', 'money'), col('allocation', 'Allocation'), col('in_period', 'In period', 'money'), col('in_costing', 'In costing', 'bool'), col('status', 'Status'), col('notes', 'Notes')], rows };
+        const rows = expenseRows({ from, to }).filter((e) => e.portion > 0 || (!from && !to)).map((e) => ({ date: e.date, title: e.title, category: e.category, supplier: e.supplier, amount: e.amount, allocation: e.allocation === 'spread' ? `spread ${e.spread_months} mo` : e.allocation, in_period: e.portion, in_costing: !!e.included_in_costing, status: e.payment_status, method: e.payment_method, notes: e.notes }));
+        const cats = {};
+        for (const r of rows) cats[r.category] = (cats[r.category] || 0) + r.in_period;
+        return { title: 'Expense report', notes: 'Expenses marked "in costing" are already recovered through cost sheets and are excluded from operating expenses.',
+          chart: { type: 'bars', label: 'Expenses by category', data: Object.entries(cats).sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value: money(value) })), money: true },
+          columns: [col('date', 'Date', 'date'), col('title', 'Title'), col('category', 'Category'), col('supplier', 'Supplier / recipient'), col('amount', 'Amount', 'money'), col('allocation', 'Allocation'), col('in_period', 'In period', 'money'), col('in_costing', 'In costing', 'bool'), col('status', 'Status'), col('method', 'Method'), col('notes', 'Notes')], rows };
       }
       case 'pnl': {
         const s = actualSummary(params);
@@ -318,5 +441,5 @@ export function createAnalytics(svc) {
     return out;
   }
 
-  return { dashboard, getAlerts, report, search, productActuals, productionSummary };
+  return { dashboard, home, getAlerts, report, search, productActuals, productionSummary };
 }

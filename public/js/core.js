@@ -349,3 +349,50 @@ export function pageHead(title, { sub = '', crumbs = '', actions = '' } = {}) {
   return `<div class="page-head"><div>${crumbs ? `<div class="crumbs">${crumbs}</div>` : ''}<h1>${title}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div><div class="actions">${actions}</div></div>`;
 }
 export const opts = (rows, label = (r) => r.name, value = (r) => r.id) => rows.map((r) => [value(r), label(r)]);
+
+// ---------------------------------------------------------------- catalogue, orders, stock
+export const photoUrl = (p) => (p.has_image || p.image ? `/api/products/${p.id}/photo?v=${encodeURIComponent(p.updated_at || '')}` : null);
+export const productThumb = (p, cls = 'thumb') => { const u = photoUrl(p); return u ? `<img class="${cls}" src="${u}" alt="" loading="lazy">` : `<span class="${cls} ph" aria-hidden="true"></span>`; };
+export const ORDER_STATUS = { pending: 'Pending', confirmed: 'Confirmed', processing: 'Processing', shipped: 'Shipped', delivered: 'Delivered', cancelled: 'Cancelled', returned: 'Returned' };
+const ORDER_TAG = { pending: '', confirmed: 'info', processing: 'est', shipped: 'warn', delivered: 'actual', cancelled: 'bad', returned: 'bad' };
+export const orderTag = (s) => `<span class="tag ${ORDER_TAG[s] || ''}">${esc(ORDER_STATUS[s] || s)}</span>`;
+export const PAYMENT_STATUS = { unpaid: 'Unpaid', partial: 'Partially paid', paid: 'Paid', refunded: 'Refunded' };
+const PAY_TAG = { unpaid: 'warn', partial: 'info', paid: 'actual', refunded: '' };
+export const paymentTag = (s) => `<span class="tag ${PAY_TAG[s] || ''}">${esc(PAYMENT_STATUS[s] || s)}</span>`;
+export const stockTag = (status) => (status === 'out' ? '<span class="tag bad">Out of stock</span>' : status === 'low' ? '<span class="tag warn">Low stock</span>' : '<span class="tag good">In stock</span>');
+// Horizontal bars; data: [{ label, value, value2? }]
+export function barChart(data, { money = true, legend = null } = {}) {
+  if (!data.length) return '<div class="muted small">Nothing to chart for this period.</div>';
+  const max = Math.max(1, ...data.flatMap((d) => [d.value || 0, d.value2 || 0]));
+  const fmt = (v) => (money ? inr(v) : n(v, 0));
+  return `${legend ? `<div class="chip-row small" style="margin-bottom:8px"><span><span style="color:var(--chart-1)">●</span> ${esc(legend[0])}</span><span><span style="color:var(--chart-2)">●</span> ${esc(legend[1])}</span></div>` : ''}
+  <div class="hbars">${data.map((d) => `<div class="hbar"><span class="hbar-label" title="${esc(d.label)}">${esc(d.label)}</span><div class="hbar-track">
+    <span style="width:${Math.max(0, (d.value || 0) / max) * 100}%"></span>${d.value2 !== undefined ? `<span class="two" style="width:${Math.max(0, (d.value2 || 0) / max) * 100}%"></span>` : ''}</div>
+    <span class="hbar-value">${fmt(d.value)}${d.value2 !== undefined ? ` <span class="muted">/ ${fmt(d.value2)}</span>` : ''}</span></div>`).join('')}</div>`;
+}
+export const kpi = (label, value, foot = '', cls = '') => `<div class="kpi ${cls}"><div class="label">${label}</div><div class="value">${value}</div>${foot ? `<div class="foot">${foot}</div>` : ''}</div>`;
+// Date range picker shared by Home, Sales and Reports. onChange({ from, to }).
+export function rangeFilter(query) {
+  return `<label class="field">From<input type="date" data-f="from" value="${esc(query.from || '')}"></label>
+    <label class="field">To<input type="date" data-f="to" value="${esc(query.to || '')}"></label>
+    <div class="actions range-quick"><button class="btn-sm" data-range="month">This month</button><button class="btn-sm" data-range="30">30 days</button><button class="btn-sm" data-range="365">12 months</button><button class="btn-sm" data-range="all">All time</button></div>`;
+}
+export function bindRange(el, go) {
+  el.querySelectorAll('[data-range]').forEach((b) => b.addEventListener('click', () => {
+    const r = b.dataset.range;
+    if (r === 'all') return go({ from: '', to: '' });
+    if (r === 'month') return go({ from: monthStart(), to: today() });
+    go({ from: daysAgo(Number(r) - 1), to: today() });
+  }));
+}
+
+// ---------------------------------------------------------------- filament colours
+const lum = (hex) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return 1; const v = parseInt(m[1], 16); return (0.299 * (v >> 16) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255)) / 255; };
+// 12 px circle. Very light, very dark, transparent or unknown colours get a visible ring (so they
+// show on either theme); multicolour gets a dashed one.
+export function swatch(hex, { family = '', title = '' } = {}) {
+  const ring = !hex || lum(hex) > 0.82 || lum(hex) < 0.16 || family === 'transparent' || family === 'white' || family === 'black';
+  const cls = `swatch${ring ? ' ring' : ''}${family === 'multicolour' ? ' multi' : ''}${family === 'transparent' ? ' clear' : ''}`;
+  return `<span class="${cls}" style="background:${/^#[0-9a-f]{6}$/i.test(hex || '') ? hex : 'transparent'}" title="${esc(title || hex || 'No colour set')}" aria-hidden="true"></span>`;
+}
+export const colourSourceTag = (c) => (c.verified ? '<span class="tag good" title="Colour reference published by the manufacturer">Verified</span>' : /starter/i.test(c.source || '') ? '<span class="tag" title="Approximate screen colour: check against your spool">Approximate</span>' : '<span class="tag info" title="Added by you">Custom</span>');

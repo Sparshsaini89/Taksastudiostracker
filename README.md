@@ -99,9 +99,10 @@ and asks for the three secret values.
 ```bash
 npm test
 ```
-47 automated tests: 26 check calculations against hand-worked examples, 13 run the
+61 automated tests: 26 check calculations against hand-worked examples, 13 run the
 acceptance criteria end to end through the API with a real database on disk, 3 check password protection,
-and 5 check the cloud copy (save, restart on an empty disk, failed uploads, damaged copies).
+5 check the cloud copy, and 12 check the connected workflows (orders, stock reservation, sales, returns,
+direct sales, expenses, reports, filament purchases, the colour library and upgrading an older database).
 
 ```
 ✔ 1. two products with different cost structures saved independently
@@ -116,22 +117,46 @@ and 5 check the cloud copy (save, restart on an empty disk, failed uploads, dama
 ✔ orders: revenue only when recognized, stock + COGS, returns
 ✔ scenario is kept separate until explicitly applied
 ✔ demo data loads, is labelled, and can be removed
-ℹ tests 47 · pass 47 · fail 0
+ℹ tests 61 · pass 61 · fail 0
 ```
 Acceptance criterion 10 ("all calculations tested against manually verified examples") is covered by
 `tests/calc.test.js`. The hand calculations are in its comments and in [docs/CALCULATIONS.md](docs/CALCULATIONS.md).
 
 ## Using it day to day
-1. **Settings → Costing defaults:** set your printer, electricity tariff, labour rate and target margin.
-   Values marked *placeholder* are generic starting points. Replace them with your own.
-2. **Machines:** add each printer (price, residual value, expected printing hours, wattage, maintenance allowance) and your tariff.
-3. **Inventory → New material:** add filaments (spool price and weight) and components/packaging. Record purchases as you buy.
-4. **Pricing → Sales channels:** enter the real commission, payment fees, shipping, GST treatment and target margin for
-   Direct, Instagram, Website, Amazon, Flipkart, Wholesale and Bulk. Tick *Fees verified* once checked.
-5. **Products → New product → Costing:** fill in the cost sheet. Totals update as you type. Set an actual price for each channel, then **Save as new version** with a reason.
-6. **Production:** record what you printed. *Complete batch* deducts materials and adds finished goods in one transaction.
-7. **Orders:** record sales. Dispatching deducts stock. Revenue counts only once the order is delivered (configurable).
-8. **Expenses:** record rent, internet, software and similar costs. Tick *already included in product costing* for costs your cost sheets already recover.
+The sidebar has the everyday sections first, then *Workshop & setup* (Machines, Production, Costing, Pricing, Settings).
+
+| Section | What it does |
+|---|---|
+| **Home** | Products, orders (total, pending, completed), sales, expenses and profit for the chosen dates, low stock, recent orders, sales and expenses. Quick buttons for the common jobs. |
+| **Product Catalogue** | Product cards with photo, SKU, category, price, available stock and status. Each product page has a photo gallery, selling price, cost from costing, stock, and the costing tabs. |
+| **Orders** | Customer, several products per order, discounts, payment status and order status: Pending → Confirmed → Processing → Shipped → Delivered (or Cancelled / Returned). *Record direct sale* for walk-in sales. |
+| **Inventory** | Finished products (on hand, reserved, available, low-stock level, movement history), materials, material movements and suppliers. |
+| **Filament** | Record each spool bought (colour, weight, price, supplier). The colour library has brand, material, colour name, HEX swatch, family and finish. |
+| **Sales** | Orders that count as sales, with discounts, refunds, cost of goods and profit, filtered by date, product, payment and channel. |
+| **Expenses** | Title, category, amount, payment status and method, supplier, notes and an optional receipt (image or PDF). |
+| **Reports** | Business summary plus sales, orders, expenses, inventory, product-wise sales, product profitability and monthly summary; CSV / Excel export. |
+
+### How stock and sales move
+- Adding a product or creating a **Pending** order never touches stock.
+- **Confirmed** and **Processing** orders *reserve* stock: on hand stays the same, available goes down. Cancelling releases it.
+- **Shipped** deducts finished stock once (saving or changing the status again never deducts twice). Cancelling a shipped order puts it back.
+- An order becomes a **sale** when it is *delivered* (change the rule in Settings → Inventory, sales & tax). A sale is the order itself, so one order can never become two sales. Being paid does not make a pending order a sale.
+- **Returns:** *Record return / refund* on a shipped or delivered order. Units marked *back in stock* return once; the refund reduces the sale.
+- **Production batches** deduct the materials actually used and add accepted units to finished stock.
+- Expenses ticked *already included in product costs* stay recorded but are left out of profit so they are not counted twice. Profit is labelled *incomplete* when costs are missing (no expenses in the period, or items sold with no production recorded).
+
+### Filament colour library
+- Bambu Lab colours (PLA Basic, PLA Matte, PLA Silk, PLA Silk+, PETG HF, PETG Basic, ABS, TPU 95A HF) come from the colour table published in Bambu Studio and are marked **Verified**.
+- eSUN, SUNLU, Creality, Polymaker, Hatchbox, Prusament, Elegoo and Overture start with basic PLA colours marked **Approximate**: the swatch is a screen colour, so check it against your spool.
+- Colours you add are marked **Custom**. The same colour name from two brands is always two entries.
+- Every filament purchase is stored as one material per colour, so the colour shows in Inventory, product costing and production.
+
+### First-time setup
+1. **Settings → Costing defaults:** your printer, electricity tariff, labour rate and target margin.
+2. **Machines:** each printer (price, residual value, expected printing hours, wattage, maintenance allowance).
+3. **Filament / Inventory:** record filament spools and other materials as you buy them.
+4. **Pricing → Sales channels:** real fees for each channel; tick *Fees verified* once checked.
+5. **Product Catalogue → Add product:** name and price are enough; fill in costing later on the product's Costing tab.
 
 When a material price changes, products show **"cost at current prices"** next to their saved cost.
 The saved version is never overwritten. Open the product's Costing tab, click **Refresh prices**,
@@ -174,10 +199,11 @@ server/services.js      validation, persistence, versioning, inventory/productio
 server/analytics.js     dashboard, alerts, reports, global search
 server/exporter.js      CSV, .xlsx writer, backup/restore, integrity checks
 server/cloudstore.js    cloud copy of the database in Turso (for hosts without a disk)
+server/filament-colours.js  starter filament colour library
 server/demo.js          base configuration + removable demo data
 server/app.js           HTTP routes, static files, security
 public/                 user interface (plain ES modules, no build step)
-tests/                  calc.test.js (formulas), acceptance.test.js (end to end), auth.test.js (sign-in), cloud.test.js
+tests/                  calc.test.js (formulas), acceptance.test.js (end to end), auth.test.js, cloud.test.js, workflow.test.js
 render.yaml             Render deploy config (free web service)
 docs/CALCULATIONS.md    every formula with worked examples
 ```

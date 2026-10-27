@@ -9,6 +9,7 @@ import { createServices, HttpError, ENTITY_SPECS } from './services.js';
 import { createAnalytics } from './analytics.js';
 import { toCsv, toXlsx, tableColumns, makeBackup, saveBackupFile, listBackupFiles, readBackupFile, restoreBackup, verifyBackup, integrityCheck } from './exporter.js';
 import { seedBaseConfig, seedDemo, removeDemo, demoStatus } from './demo.js';
+import { starterColours } from './filament-colours.js';
 import { computeCostSheet } from '../shared/calc.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -23,6 +24,7 @@ export function createApp({ dataDir, dbFile, password = null, trustProxy = false
   const svc = createServices(db);
   const an = createAnalytics(svc);
   seedBaseConfig(svc);
+  svc.seedFilamentLibrary(starterColours());
 
   const sessions = new Set();
   const pwHash = password ? createHash('sha256').update(password).digest() : null;
@@ -62,6 +64,11 @@ export function createApp({ dataDir, dbFile, password = null, trustProxy = false
   route('POST', '/api/products/:id/duplicate', ({ params, body }) => svc.duplicateProduct(id(params), body));
   route('POST', '/api/products/:id/archive', ({ params, body }) => svc.archiveProduct(id(params), body.archived !== false, body.note));
   route('DELETE', '/api/products/:id', ({ params, query }) => svc.deleteProduct(id(params), query.confirm));
+  route('GET', '/api/products/:id/photo', ({ params }) => { const f = svc.imageData('main', id(params)); return inlineFile(f.data, f.type); });
+  route('POST', '/api/products/:id/images', ({ params, body }) => svc.addProductImage(id(params), body.image));
+  route('GET', '/api/product-images/:id', ({ params }) => { const f = svc.imageData('extra', id(params)); return inlineFile(f.data, f.type); });
+  route('DELETE', '/api/product-images/:id', ({ params }) => svc.deleteProductImage(id(params)));
+  route('POST', '/api/product-images/:id/main', ({ params }) => svc.setMainImage(id(params)));
   route('POST', '/api/products/:id/sheets', ({ params, body }) => svc.saveSheet(id(params), body));
   route('GET', '/api/products/:id/live', ({ params }) => svc.liveCosting(id(params)));
   route('POST', '/api/products/:id/revisions', ({ params, body }) => svc.createRevision(id(params), body));
@@ -83,7 +90,10 @@ export function createApp({ dataDir, dbFile, password = null, trustProxy = false
   route('GET', '/api/inventory/txns', ({ query }) => svc.listInventoryTxns({ from: query.from, to: query.to, type: query.type, materialId: query.material_id }));
   route('POST', '/api/inventory/txns', ({ body }) => svc.postInventoryTxn(body));
   route('POST', '/api/inventory/txns/:id/void', ({ params, body }) => svc.voidInventoryTxn(id(params), body.reason));
+  route('GET', '/api/filament', () => svc.filamentOverview());
+  route('POST', '/api/filament/purchases', ({ body }) => svc.recordFilamentPurchase(body));
   route('GET', '/api/finished', () => svc.finishedGoods());
+  route('GET', '/api/finished/txns', ({ query }) => svc.finishedTxns({ productId: query.product_id ? Number(query.product_id) : null }));
   route('POST', '/api/finished/adjust', ({ body }) => svc.adjustFinished(body));
 
   // ---------------- production
@@ -101,6 +111,8 @@ export function createApp({ dataDir, dbFile, password = null, trustProxy = false
   route('POST', '/api/orders', ({ body }) => svc.saveOrder(body));
   route('GET', '/api/orders/:id', ({ params }) => svc.orderDetail(id(params)));
   route('PUT', '/api/orders/:id', ({ params, body }) => svc.saveOrder(body, id(params)));
+  route('GET', '/api/sales', ({ query }) => svc.listSales({ from: query.from, to: query.to, productId: query.product_id, paymentStatus: query.payment_status, channelId: query.channel_id, q: query.q }));
+  route('GET', '/api/expenses/:id/receipt', ({ params }) => { const f = svc.expenseReceipt(id(params)); return inlineFile(f.data, f.type, f.name); });
   route('POST', '/api/orders/:id/void', ({ params, body }) => svc.voidOrder(id(params), body.reason));
 
   // ---------------- scenarios
@@ -111,11 +123,12 @@ export function createApp({ dataDir, dbFile, password = null, trustProxy = false
 
   // ---------------- analytics
   route('GET', '/api/dashboard', ({ query }) => an.dashboard({ from: query.from, to: query.to, category: query.category, channelId: query.channel_id, productId: query.product_id }));
+  route('GET', '/api/home', ({ query }) => an.home({ from: query.from, to: query.to }));
   route('GET', '/api/alerts', () => an.getAlerts());
   route('GET', '/api/search', ({ query }) => an.search(query.q));
   route('GET', '/api/audit', ({ query }) => db.all(`SELECT * FROM audit_log ${query.entity ? 'WHERE entity = ?' + (query.entity_id ? ' AND entity_id = ?' : '') : ''} ORDER BY id DESC LIMIT 500`, ...[query.entity, query.entity_id].filter(Boolean)));
   route('GET', '/api/reports/:type', ({ params, query }) => {
-    const r = an.report(params.type, { from: query.from, to: query.to, category: query.category, channelId: query.channel_id, productId: query.product_id, sheetId: query.sheet_id });
+    const r = an.report(params.type, { from: query.from, to: query.to, category: query.category, channelId: query.channel_id, productId: query.product_id, sheetId: query.sheet_id, paymentStatus: query.payment_status });
     if (query.format === 'csv') return file(toCsv(r.columns, r.rows), 'text/csv; charset=utf-8', `${params.type}-${today()}.csv`);
     if (query.format === 'xlsx') return file(toXlsx([{ name: params.type, columns: r.columns, rows: r.rows }]), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', `${params.type}-${today()}.xlsx`);
     return r;
@@ -162,6 +175,8 @@ export function createApp({ dataDir, dbFile, password = null, trustProxy = false
   route('DELETE', '/api/e/:entity/:id', ({ params }) => svc.deleteEntity(params.entity, id(params)));
 
   const file = (data, type, name) => ({ __file: true, data, type, name });
+  // Photos and receipts shown in the page rather than downloaded.
+  const inlineFile = (data, type, name = null) => ({ __file: true, inline: true, data, type, name });
 
   function send(res, status, payload, headers = {}) {
     const body = typeof payload === 'string' || Buffer.isBuffer(payload) ? payload : JSON.stringify(payload);
@@ -230,6 +245,13 @@ export function createApp({ dataDir, dbFile, password = null, trustProxy = false
         const query = Object.fromEntries(url.searchParams);
         const out = await r.handler({ params, body, query, req });
         if (req.method !== 'GET' && onWrite) onWrite();
+        if (out && out.__file && out.inline) {
+          // Only serve types a browser displays safely; anything else downloads.
+          const safe = /^(image\/(png|jpeg|webp|gif)|application\/pdf)$/.test(out.type);
+          const name = String(out.name || 'file').replace(/[^\w.\- ]/g, '_');
+          res.writeHead(200, { 'Content-Type': safe ? out.type : 'application/octet-stream', 'Content-Disposition': `${safe ? 'inline' : 'attachment'}; filename="${name}"`, 'Cache-Control': 'private, max-age=300' });
+          return res.end(out.data);
+        }
         if (out && out.__file) {
           res.writeHead(200, { 'Content-Type': out.type, 'Content-Disposition': `attachment; filename="${out.name}"`, 'Cache-Control': 'no-store' });
           return res.end(out.data);

@@ -65,6 +65,26 @@ CREATE TABLE IF NOT EXISTS tariffs (
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 
+-- Filament colour library. Entries are kept per brand + material + colour name, so the same
+-- colour name from two brands stays two entries. verified = 1: colour reference published by
+-- the manufacturer; 0: approximate screen colour or user entry.
+CREATE TABLE IF NOT EXISTS filament_colours (
+  id INTEGER PRIMARY KEY,
+  brand TEXT NOT NULL,
+  material TEXT NOT NULL,                     -- PLA Basic, PETG HF, PLA+ …
+  name TEXT NOT NULL,                         -- colour name as the brand writes it
+  hex TEXT,                                   -- #RRGGBB
+  family TEXT NOT NULL DEFAULT 'specialty',   -- black | white | grey | red | … | multicolour | specialty
+  finish TEXT NOT NULL DEFAULT 'standard',    -- standard | matte | silk | glossy | metallic | translucent | …
+  verified INTEGER NOT NULL DEFAULT 0,
+  source TEXT,                                -- where the colour reference came from
+  notes TEXT,
+  archived INTEGER NOT NULL DEFAULT 0,
+  is_demo INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_filament_colour ON filament_colours(brand COLLATE NOCASE, material COLLATE NOCASE, name COLLATE NOCASE);
+
 CREATE TABLE IF NOT EXISTS materials (
   id INTEGER PRIMARY KEY,
   sku TEXT NOT NULL UNIQUE,
@@ -75,6 +95,7 @@ CREATE TABLE IF NOT EXISTS materials (
   current_cost REAL NOT NULL DEFAULT 0,       -- latest purchase cost per base unit
   material_type TEXT, brand TEXT, colour TEXT, -- filament details
   spool_weight_g REAL, spool_price REAL,
+  colour_id INTEGER REFERENCES filament_colours(id) ON DELETE SET NULL, -- filament: library colour
   min_stock REAL NOT NULL DEFAULT 0,
   notes TEXT,
   archived INTEGER NOT NULL DEFAULT 0,
@@ -165,10 +186,23 @@ CREATE TABLE IF NOT EXISTS products (
   created_date TEXT NOT NULL,
   current_revision_id INTEGER,
   target_margin_pct REAL,
+  selling_price REAL,                         -- default selling price (₹); blank = use the cost sheet's actual price
+  min_stock INTEGER NOT NULL DEFAULT 0,       -- low-stock threshold for finished units
   archived INTEGER NOT NULL DEFAULT 0,
   is_demo INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
+
+-- Extra product photos (the main photo stays in products.image).
+CREATE TABLE IF NOT EXISTS product_images (
+  id INTEGER PRIMARY KEY,
+  product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  image TEXT NOT NULL,                        -- data URL (resized in the browser)
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  is_demo INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_product_images ON product_images(product_id, sort_order, id);
 
 CREATE TABLE IF NOT EXISTS product_revisions (
   id INTEGER PRIMARY KEY,
@@ -269,7 +303,10 @@ CREATE TABLE IF NOT EXISTS orders (
   id INTEGER PRIMARY KEY,
   order_no TEXT NOT NULL UNIQUE,
   date TEXT NOT NULL,
-  customer_ref TEXT,
+  customer_ref TEXT,                          -- customer name
+  customer_contact TEXT,                      -- phone / email / address (optional)
+  status TEXT NOT NULL DEFAULT 'pending',     -- pending | confirmed | processing | shipped | delivered | cancelled | returned
+  shipped_date TEXT, delivered_date TEXT, paid_date TEXT,
   channel_id INTEGER REFERENCES sales_channels(id) ON DELETE SET NULL,
   order_type TEXT NOT NULL DEFAULT 'retail',  -- retail | wholesale | custom
   prices_include_tax INTEGER NOT NULL DEFAULT 1,
@@ -311,11 +348,14 @@ CREATE TABLE IF NOT EXISTS order_items (
 
 CREATE TABLE IF NOT EXISTS expenses (
   id INTEGER PRIMARY KEY,
+  title TEXT,
   date TEXT NOT NULL,
   category TEXT NOT NULL,
   amount REAL NOT NULL,
   payment_status TEXT NOT NULL DEFAULT 'paid',
+  payment_method TEXT,
   supplier TEXT, reference TEXT, notes TEXT,
+  receipt TEXT, receipt_name TEXT,            -- optional attachment as a data URL
   recurring INTEGER NOT NULL DEFAULT 0, recurrence TEXT,
   allocation TEXT NOT NULL DEFAULT 'period',  -- period | spread | product
   spread_months INTEGER NOT NULL DEFAULT 1,
