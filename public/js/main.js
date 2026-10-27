@@ -1,0 +1,110 @@
+// App shell: hash router, global search, alerts pill, demo banner, sign-in.
+import { GET, POST, esc, store, invalidate, debounce, showError } from './core.js';
+
+const PAGES = {
+  dashboard: () => import('./pages/dashboard.js'),
+  products: () => import('./pages/products.js'),
+  costing: () => import('./pages/costing.js'),
+  inventory: () => import('./pages/inventory.js'),
+  production: () => import('./pages/production.js'),
+  pricing: () => import('./pages/pricing.js'),
+  orders: () => import('./pages/orders.js'),
+  expenses: () => import('./pages/expenses.js'),
+  machines: () => import('./pages/machines.js'),
+  reports: () => import('./pages/reports.js'),
+  settings: () => import('./pages/settings.js'),
+};
+
+const view = document.getElementById('view');
+let renderSeq = 0;
+
+export async function route() {
+  const hash = location.hash.replace(/^#\/?/, '') || 'dashboard';
+  const [pathPart, query = ''] = hash.split('?');
+  const parts = pathPart.split('/').filter(Boolean);
+  const page = PAGES[parts[0]] ? parts[0] : 'dashboard';
+  document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === page));
+  document.getElementById('sidebar').classList.remove('open');
+  document.getElementById('modal-root').replaceChildren();
+  const seq = ++renderSeq;
+  view.innerHTML = '<div class="empty">Loading…</div>';
+  try {
+    const mod = await PAGES[page]();
+    if (seq !== renderSeq) return;
+    await mod.render(view, parts.slice(1), Object.fromEntries(new URLSearchParams(query)));
+    if (seq === renderSeq) view.focus({ preventScroll: true });
+  } catch (e) {
+    if (seq !== renderSeq) return;
+    view.innerHTML = `<div class="card"><h2>Something went wrong</h2><p class="muted">${esc(e.message)}</p><p><a href="#/dashboard">Back to dashboard</a></p></div>`;
+    console.error(e);
+  }
+  refreshChrome();
+}
+// Re-render the current page in place (after a save).
+export const rerender = () => route();
+
+const refreshChrome = debounce(async () => {
+  try {
+    const [alerts, demo, settings] = await Promise.all([GET('/api/alerts'), GET('/api/demo'), store.settings()]);
+    const pill = document.getElementById('alert-pill');
+    const warn = alerts.filter((a) => a.severity === 'warning').length;
+    pill.hidden = alerts.length === 0;
+    pill.textContent = warn ? `${warn} alert${warn === 1 ? '' : 's'}` : `${alerts.length} note${alerts.length === 1 ? '' : 's'}`;
+    pill.href = '#/dashboard';
+    document.getElementById('demo-banner').hidden = !demo.present;
+    document.getElementById('brand-name').textContent = settings.business.name || 'Taksa Studios';
+    const logo = document.getElementById('brand-logo');
+    logo.hidden = !settings.business.logo;
+    document.getElementById('brand-mark').hidden = !!settings.business.logo;
+    if (settings.business.logo) logo.src = settings.business.logo;
+    document.getElementById('sidebar-foot').textContent = `Currency ₹ INR · costing ${settings.inventory.costingMethod === 'fifo' ? 'FIFO' : 'weighted average'}`;
+  } catch { /* chrome is best-effort */ }
+}, 150);
+
+// ---------------- global search
+const box = document.getElementById('global-search');
+const results = document.getElementById('search-results');
+let sel = -1;
+const doSearch = debounce(async () => {
+  const q = box.value.trim();
+  if (q.length < 2) { results.hidden = true; return; }
+  try {
+    const r = await GET(`/api/search?q=${encodeURIComponent(q)}`);
+    sel = -1;
+    results.innerHTML = r.length ? r.map((x) => `<a href="${esc(x.link)}"><span><b>${esc(x.label)}</b><br><span class="muted small">${esc(x.sub || '')}</span></span><span class="kind">${esc(x.kind)}</span></a>`).join('') : '<div class="empty">No matches</div>';
+    results.hidden = false;
+  } catch (e) { showError(e); }
+}, 200);
+box.addEventListener('input', doSearch);
+box.addEventListener('keydown', (e) => {
+  const links = [...results.querySelectorAll('a')];
+  if (e.key === 'ArrowDown') { sel = Math.min(links.length - 1, sel + 1); e.preventDefault(); }
+  else if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); e.preventDefault(); }
+  else if (e.key === 'Enter' && links[sel >= 0 ? sel : 0]) { location.hash = links[sel >= 0 ? sel : 0].getAttribute('href'); results.hidden = true; box.blur(); return; }
+  else if (e.key === 'Escape') { results.hidden = true; return; }
+  links.forEach((a, i) => a.classList.toggle('sel', i === sel));
+});
+results.addEventListener('click', () => { results.hidden = true; box.value = ''; });
+document.addEventListener('click', (e) => { if (!e.target.closest('.search-wrap')) results.hidden = true; });
+document.getElementById('menu-btn').addEventListener('click', () => document.getElementById('sidebar').classList.toggle('open'));
+
+// ---------------- sign-in (only when TAKSA_PASSWORD is set on the server)
+window.addEventListener('taksa:login', () => {
+  if (document.querySelector('.login')) return;
+  view.innerHTML = `<div class="card login"><h2>Sign in</h2><p class="muted">This workspace is password protected.</p><form><label class="field">Password<input type="password" name="password" autocomplete="current-password" required></label><p></p><button class="btn-primary" type="submit">Sign in</button><p class="err small neg" data-msg></p></form></div>`;
+  view.querySelector('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try { await POST('/api/login', { password: e.target.password.value }); invalidate(); route(); } catch (err) { view.querySelector('[data-msg]').textContent = err.message; }
+  });
+});
+
+// Unsaved cost-sheet edits: confirm before leaving.
+let lastHash = location.hash;
+window.addEventListener('hashchange', () => {
+  if (window.taksaDirty && !window.confirm('You have unsaved cost-sheet changes. Leave without saving?')) { history.replaceState(null, '', lastHash); return; }
+  window.taksaDirty = false;
+  lastHash = location.hash;
+  route();
+});
+window.addEventListener('beforeunload', (e) => { if (window.taksaDirty) { e.preventDefault(); e.returnValue = ''; } });
+route();

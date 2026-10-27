@@ -1,0 +1,15 @@
+{
+  "name": "taksa-costing",
+  "version": "1.0.0",
+  "description": "Product costing, production, inventory, sales and profitability manager for Taksa Studios",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/server.js",
+    "seed-demo": "node --disable-warning=ExperimentalWarning server/server.js --seed-demo-only",
+    "test": "node --disable-warning=ExperimentalWarning --test \"tests/*.test.js\""
+  }
+}

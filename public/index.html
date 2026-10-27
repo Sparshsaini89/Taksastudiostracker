@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Taksa Studios · Costing</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <img id="brand-logo" class="brand-logo" alt="" hidden>
+        <div class="brand-mark" id="brand-mark">T</div>
+        <div>
+          <div class="brand-name" id="brand-name">Taksa Studios</div>
+          <div class="brand-sub">Costing &amp; records</div>
+        </div>
+      </div>
+      <nav class="nav" id="nav">
+        <a href="#/dashboard" data-nav="dashboard"><span class="ico">◧</span>Dashboard</a>
+        <a href="#/products" data-nav="products"><span class="ico">▣</span>Products</a>
+        <a href="#/costing" data-nav="costing"><span class="ico">∑</span>Costing</a>
+        <a href="#/inventory" data-nav="inventory"><span class="ico">▤</span>Inventory</a>
+        <a href="#/production" data-nav="production"><span class="ico">⚙</span>Production</a>
+        <a href="#/pricing" data-nav="pricing"><span class="ico">₹</span>Pricing</a>
+        <a href="#/orders" data-nav="orders"><span class="ico">⇄</span>Orders</a>
+        <a href="#/expenses" data-nav="expenses"><span class="ico">⊟</span>Expenses</a>
+        <a href="#/machines" data-nav="machines"><span class="ico">⌁</span>Machines</a>
+        <a href="#/reports" data-nav="reports"><span class="ico">≣</span>Reports</a>
+        <a href="#/settings" data-nav="settings"><span class="ico">⚲</span>Settings</a>
+      </nav>
+      <div class="sidebar-foot" id="sidebar-foot"></div>
+    </aside>
+    <div class="main-col">
+      <header class="topbar">
+        <button class="icon-btn menu-btn" id="menu-btn" aria-label="Open menu">☰</button>
+        <div class="search-wrap">
+          <input id="global-search" type="search" placeholder="Search products, materials, batches, orders, suppliers, expenses…" autocomplete="off" aria-label="Global search">
+          <div class="search-results" id="search-results" hidden></div>
+        </div>
+        <a class="alert-pill" id="alert-pill" href="#/dashboard" hidden></a>
+      </header>
+      <div id="demo-banner" class="demo-banner" hidden>Demonstration data is loaded. Records named “DEMO …” are samples — remove them in <a href="#/settings">Settings → Demo data</a> before real use.</div>
+      <main id="view" class="view" tabindex="-1"></main>
+    </div>
+  </div>
+  <div id="modal-root"></div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>
