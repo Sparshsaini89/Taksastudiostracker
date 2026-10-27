@@ -123,7 +123,7 @@ Acceptance criterion 10 ("all calculations tested against manually verified exam
 `tests/calc.test.js`. The hand calculations are in its comments and in [docs/CALCULATIONS.md](docs/CALCULATIONS.md).
 
 ## Using it day to day
-The sidebar has the everyday sections first, then *Workshop & setup* (Machines, Production, Costing, Pricing, Settings).
+The menu at the top has the everyday sections; the round buttons next to it open Machines, Production, Costing, Pricing and Settings.
 
 | Section | What it does |
 |---|---|
