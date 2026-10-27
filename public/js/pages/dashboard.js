@@ -19,7 +19,7 @@ export async function render(el, parts, query) {
     <div class="actions"><button class="btn-sm" data-range="30">30 days</button><button class="btn-sm" data-range="90">90 days</button><button class="btn-sm" data-range="365">12 months</button></div>
   </div>
 
-  ${d.alerts.count ? `<div class="card"><div class="card-head"><h3>Alerts</h3><span class="hint">${d.alerts.count} total · configure in Settings</span></div><ul class="issues">${d.alerts.top.map((x) => `<li class="${x.severity === 'warning' ? 'warning' : ''}" style="${x.severity === 'info' ? 'background:var(--info-soft);color:#33476a' : ''}"><a href="${esc(x.link)}" style="color:inherit">${esc(x.message)}</a></li>`).join('')}</ul></div>` : ''}
+  ${d.alerts.count ? `<div class="card"><div class="card-head"><h3>Alerts</h3><span class="hint">${d.alerts.count} total · configure in Settings</span></div><ul class="issues">${d.alerts.top.map((x) => `<li class="${x.severity === 'warning' ? 'warning' : ''}" style="${x.severity === 'info' ? 'background:var(--info-soft);color:var(--info)' : ''}"><a href="${esc(x.link)}" style="color:inherit">${esc(x.message)}</a></li>`).join('')}</ul></div>` : ''}
 
   <div class="section-label"><h2>Actual results</h2>${actualTag('From recorded transactions')}</div>
   <p class="muted small">${esc(a.note)} Revenue is counted when an order is <b>${esc(a.recognition_rule)}</b>${a.expenses_excluded_by_channel_filter ? '. Operating expenses are not shown when filtering by channel' : ''}.${a.cogs_estimated_lines ? ` <span class="tag warn">${a.cogs_estimated_lines} sold line(s) use cost-sheet estimates for COGS — record their production batches</span>` : ''}</p>

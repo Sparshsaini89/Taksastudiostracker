@@ -337,12 +337,12 @@ export function lineChart(series, { height = 160, money = true } = {}) {
   const xs = series[0].points.length;
   const X = (i) => pad + (i * (w - pad - 10)) / (xs - 1);
   const Y = (v) => h - 20 - ((v - lo) / (hi - lo || 1)) * (h - 34);
-  const colors = ['#2f4a43', '#b5643c', '#5a5f8f', '#7a807c'];
+  const colors = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)'];
   const ticks = [lo, (lo + hi) / 2, hi];
   return `<svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="Trend chart">
     ${ticks.map((t) => `<line class="gridline" x1="${pad}" x2="${w - 10}" y1="${Y(t)}" y2="${Y(t)}"/><text x="2" y="${Y(t) + 3}">${money ? '₹' : ''}${Math.round(t)}</text>`).join('')}
     ${series[0].points.map((p, i) => `<text x="${X(i)}" y="${h - 4}" text-anchor="middle">${esc(p.x)}</text>`).join('')}
-    ${series.map((s, si) => { const pts = s.points.map((p, i) => (isNum(p.y) ? `${X(i)},${Y(p.y)}` : null)).filter(Boolean); return `<polyline fill="none" stroke="${colors[si % 4]}" stroke-width="2" points="${pts.join(' ')}"/>${s.points.map((p, i) => (isNum(p.y) ? `<circle cx="${X(i)}" cy="${Y(p.y)}" r="3" fill="${colors[si % 4]}"><title>${esc(s.label)} ${esc(p.x)}: ${money ? inr(p.y) : p.y}</title></circle>` : '')).join('')}`; }).join('')}
+    ${series.map((s, si) => { const pts = s.points.map((p, i) => (isNum(p.y) ? `${X(i)},${Y(p.y)}` : null)).filter(Boolean); return `<polyline fill="none" style="stroke:${colors[si % 4]}" stroke-width="2" points="${pts.join(' ')}"/>${s.points.map((p, i) => (isNum(p.y) ? `<circle cx="${X(i)}" cy="${Y(p.y)}" r="3" style="fill:${colors[si % 4]}"><title>${esc(s.label)} ${esc(p.x)}: ${money ? inr(p.y) : p.y}</title></circle>` : '')).join('')}`; }).join('')}
   </svg><div class="chip-row small">${series.map((s, si) => `<span><span style="color:${colors[si % 4]}">●</span> ${esc(s.label)}</span>`).join('')}</div>`;
 }
 export function pageHead(title, { sub = '', crumbs = '', actions = '' } = {}) {
