@@ -31,7 +31,9 @@ if (!isLocal && !process.argv.includes('--seed-demo-only')) {
   }
 }
 
-const cloud = createCloudStore(process.env.TURSO_DATABASE_URL, process.env.TURSO_AUTH_TOKEN);
+let cloud = null;
+try { cloud = createCloudStore(process.env.TURSO_DATABASE_URL, process.env.TURSO_AUTH_TOKEN); }
+catch (e) { console.error('Refusing to start:', e.message); process.exit(1); }
 // Render's free plan has no disk: without a cloud copy every record would vanish on the next restart.
 if (process.env.RENDER === 'true' && !cloud && !process.env.TAKSA_DATA_DIR) {
   console.error('Refusing to start: on Render, set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN (free plan) or TAKSA_DATA_DIR on a persistent disk.');

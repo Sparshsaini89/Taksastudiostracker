@@ -34,16 +34,31 @@ function decode(v) {
 // url: libsql://name-org.turso.io (or https://…); token: database auth token.
 export function createCloudStore(url, token) {
   if (!url || !token) return null;
-  const base = url.replace(/^(libsql|turso|wss?):\/\//, 'https://').replace(/\/+$/, '');
+  // Only the scheme and host matter; anything pasted after the host is ignored.
+  let origin;
+  try { origin = new URL(url.trim().replace(/^(libsql|turso|wss?):\/\//i, 'https://')).origin; }
+  catch { throw new Error(`TURSO_DATABASE_URL is not a valid address (expected libsql://<db>-<org>.turso.io)`); }
+  // Hrana over HTTP: newer databases serve /v3/pipeline, older ones /v2/pipeline. Same JSON shape.
+  let version = null;
 
-  async function pipeline(requests) {
-    const res = await fetch(`${base}/v2/pipeline`, {
+  async function post(path, requests) {
+    return fetch(`${origin}${path}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ requests: [...requests, { type: 'close' }] }),
+      body: JSON.stringify({ baton: null, requests: [...requests, { type: 'close' }] }),
       signal: AbortSignal.timeout(20_000),
     });
-    if (!res.ok) throw new Error(`Turso responded ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  }
+  async function pipeline(requests) {
+    let res;
+    if (version) res = await post(`/${version}/pipeline`, requests);
+    else {
+      for (const v of ['v3', 'v2']) {
+        res = await post(`/${v}/pipeline`, requests);
+        if (res.status !== 404) { if (res.ok) version = v; break; }
+      }
+    }
+    if (!res.ok) throw new Error(`Turso at ${origin} responded ${res.status}: ${(await res.text()).slice(0, 200)}`);
     const out = await res.json();
     return out.results.slice(0, requests.length).map((r) => {
       if (r.type !== 'ok') throw new Error(`Turso error: ${r.error?.message || 'unknown'}`);

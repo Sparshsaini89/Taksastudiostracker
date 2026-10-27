@@ -14,6 +14,7 @@ import { createCloudStore, restoreFromCloud, createCloudSync } from '../server/c
 
 const TOKEN = 'test-token';
 let fake, url, remote, failAfter = Infinity, requests = 0;
+let servedPaths = ['/v3/pipeline', '/v2/pipeline'];
 
 function toArg(v) {
   if (v.type === 'null') return null;
@@ -69,7 +70,7 @@ before(async () => {
     req.on('data', (c) => { body += c; });
     req.on('end', () => {
       if (req.headers.authorization !== `Bearer ${TOKEN}`) { res.writeHead(401); return res.end('unauthorized'); }
-      if (req.method !== 'POST' || req.url !== '/v2/pipeline') { res.writeHead(404); return res.end(); }
+      if (req.method !== 'POST' || !servedPaths.includes(req.url)) { res.writeHead(404); return res.end(`{"error":"route not found"}`); }
       if (++requests > failAfter) { res.writeHead(503); return res.end('unavailable'); }
       const results = JSON.parse(body).requests.map((r) => {
         try { return { type: 'ok', response: handle(r) }; } catch (e) { return { type: 'error', error: { message: e.message } }; }
@@ -154,4 +155,22 @@ test('app data survives a restart with an empty disk (Render free plan)', async 
   assert.ok(!existsSync(join(dir2, '.cloud-snapshot')));
   app2.db.close();
   rmSync(dir2, { recursive: true, force: true });
+});
+
+test('works with databases that serve only the v3 or only the v2 API', async () => {
+  for (const only of ['/v3/pipeline', '/v2/pipeline']) {
+    servedPaths = [only];
+    const cloud = createCloudStore(`libsql://${url.slice('http://'.length)}/anything-pasted-after`.replace('libsql://', 'http://'), TOKEN);
+    const data = randomBytes(3000);
+    await cloud.save(data);
+    assert.ok((await cloud.load()).data.equals(data), only);
+  }
+  servedPaths = ['/v3/pipeline', '/v2/pipeline'];
+});
+
+test('a wrong address names the host and an invalid one is rejected clearly', async () => {
+  servedPaths = [];
+  await assert.rejects(createCloudStore(url, TOKEN).load(), (e) => e.message.includes(url) && e.message.includes('404'));
+  servedPaths = ['/v3/pipeline', '/v2/pipeline'];
+  assert.throws(() => createCloudStore('not a url', TOKEN), /TURSO_DATABASE_URL is not a valid address/);
 });
