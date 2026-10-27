@@ -310,7 +310,7 @@ export function setPath(obj, path, value) {
   keys.slice(0, -1).forEach((k, i) => { if (o[k] === undefined || o[k] === null) o[k] = /^\d+$/.test(keys[i + 1]) ? [] : {}; o = o[k]; });
   o[keys[keys.length - 1]] = value;
 }
-export function resizeImage(file, max = 800, quality = 0.82) {
+export function resizeImage(file, max = 800, quality = 0.82, type = 'image/jpeg') {
   return new Promise((resolve, reject) => {
     if (!file.type.startsWith('image/')) return reject(new Error('Choose an image file.'));
     const img = new Image();
@@ -321,7 +321,7 @@ export function resizeImage(file, max = 800, quality = 0.82) {
       c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
-      resolve(c.toDataURL('image/jpeg', quality));
+      resolve(c.toDataURL(type, quality));
     };
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read that image.')); };
     img.src = url;

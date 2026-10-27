@@ -1,58 +1,58 @@
-/* Taksa Studios — charcoal workspace with a lime accent: top pill navigation, large
-   light-weight headings, rounded panels and round icon buttons.
-   Dark is the default; html[data-theme="light"] switches to the light version. */
+/* Taksa Studios — deep green workspace with an aqua accent and cream panels: top pill
+   navigation, large light-weight headings, rounded panels and round icon buttons.
+   Dark (green) is the default; html[data-theme="light"] switches to the cream version. */
 :root {
-  --bg: #eef0ec;
-  --glow: rgba(180, 220, 60, .10);
-  --topbar-bg: rgba(238, 240, 236, .82);
-  --surface: #ffffff;
-  --surface-2: #f2f4f0;
-  --surface-3: #f7f8f5;
-  --card-bg: #ffffff;
-  --ink: #15171b;
-  --ink-2: #3c4048;
-  --muted: #6d727c;
-  --line: #e1e4de;
-  --line-2: #eceee9;
-  --line-strong: #c9cdc4;
-  --accent: #b6ee2c;          /* lime: backgrounds, bars, active pills */
-  --accent-2: #a6e01c;
-  --accent-soft: #eef9d4;
-  --on-accent: #10140a;
-  --link: #4b7a0c;            /* lime readable as text on light backgrounds */
-  --brand-ink: #10140a;
-  --navbar-bg: #1b1d22;       /* the pill menu is the inverse of the page */
-  --navbar-ink: #d7dade;
-  --ico-active-bg: #b6ee2c;
-  --ico-active-ink: #10140a;
+  --bg: #f3f0e7;
+  --glow: rgba(47, 230, 207, .10);
+  --topbar-bg: rgba(243, 240, 231, .85);
+  --surface: #fbf9f3;
+  --surface-2: #efebe0;
+  --surface-3: #fbf9f3;
+  --card-bg: #fbf9f3;
+  --ink: #12261f;
+  --ink-2: #3a5048;
+  --muted: #6a7e76;
+  --line: #e2dccf;
+  --line-2: #ebe6da;
+  --line-strong: #cdc5b4;
+  --accent: #2fe6cf;          /* aqua: backgrounds, bars, active pills */
+  --accent-2: #22d4bd;
+  --accent-soft: #d6f6f0;
+  --on-accent: #06281f;
+  --link: #0a7a6a;            /* aqua readable as text on cream */
+  --brand-ink: #06281f;
+  --navbar-bg: #0f3d2f;       /* the pill menu is the inverse of the page */
+  --navbar-ink: #d3e6df;
+  --ico-active-bg: #2fe6cf;
+  --ico-active-ink: #06281f;
   --violet: #6b5ae6;
-  --lime: #b6ee2c;
-  --clay: #8a8f99;
-  --good: #3f7d12;
-  --good-soft: #e9f6d6;
-  --warn: #946000;
-  --warn-soft: #fbefd6;
-  --bad: #c0392b;
-  --bad-soft: #fbe5e2;
-  --bad-line: #efc0ba;
-  --info: #304c84;
-  --info-soft: #e7edfa;
+  --lime: #2fe6cf;
+  --clay: #8aa39a;
+  --good: #137a4a;
+  --good-soft: #dcf2e5;
+  --warn: #8f5d00;
+  --warn-soft: #f8ecd2;
+  --bad: #b8372a;
+  --bad-soft: #f8e2de;
+  --bad-line: #ecc0ba;
+  --info: #2f4c80;
+  --info-soft: #e5ebf7;
   --est: #5747c9;
-  --est-soft: #edeaff;
+  --est-soft: #ebe8fb;
   --est-line: #c6bff4;
   --est-bg: #faf9ff;
-  --invalid-bg: #fff7f6;
-  --changed: #f2fbd9;
-  --focus: rgba(120, 170, 20, .3);
-  --scrim: rgba(20, 22, 26, .45);
-  --shadow: 0 1px 2px rgba(20, 22, 26, .04), 0 10px 28px rgba(20, 22, 26, .06);
-  --modal-shadow: 0 30px 80px rgba(20, 22, 26, .25);
-  --toast-bg: #15171b;
+  --invalid-bg: #fff6f4;
+  --changed: #d9f7f1;
+  --focus: rgba(10, 122, 106, .28);
+  --scrim: rgba(8, 30, 23, .45);
+  --shadow: 0 1px 2px rgba(8, 30, 23, .04), 0 10px 28px rgba(8, 30, 23, .07);
+  --modal-shadow: 0 30px 80px rgba(8, 30, 23, .28);
+  --toast-bg: #0f3d2f;
   --toast-ink: #ffffff;
-  --chart-1: #8ccc12;
-  --chart-2: #9aa0aa;
+  --chart-1: #14b8a3;
+  --chart-2: #8aa39a;
   --chart-3: #6b5ae6;
-  --chart-4: #c9cdc4;
+  --chart-4: #cdc5b4;
   --radius: 26px;
   --radius-sm: 12px;
   --font: "Poppins", "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
@@ -62,58 +62,70 @@
 /* Screen only, so printouts stay light. */
 @media screen {
   :root[data-theme="dark"] {
-    --bg: #15171c;
-    --glow: rgba(182, 238, 44, .05);
-    --topbar-bg: rgba(21, 23, 28, .82);
-    --surface: #22252c;
-    --surface-2: #2b2f37;
-    --surface-3: #1c1f25;
-    --card-bg: linear-gradient(160deg, rgba(255, 255, 255, .035), rgba(255, 255, 255, 0) 55%), #20232a;
-    --ink: #f3f4f6;
-    --ink-2: #c4c8ce;
-    --muted: #8a9099;
-    --line: rgba(255, 255, 255, .08);
-    --line-2: rgba(255, 255, 255, .05);
-    --line-strong: rgba(255, 255, 255, .18);
-    --accent: #b6ee2c;
-    --accent-2: #c8f55a;
-    --accent-soft: rgba(182, 238, 44, .14);
-    --on-accent: #10140a;
-    --link: #c3f04f;
-    --brand-ink: #10140a;
-    --navbar-bg: #ffffff;
-    --navbar-ink: #2b2f37;
-    --ico-active-bg: #b6ee2c;
-    --ico-active-ink: #10140a;
-    --violet: #a596ff;
-    --lime: #b6ee2c;
-    --clay: #9aa0aa;
-    --good: #a8e43a;
-    --good-soft: rgba(168, 228, 58, .14);
+    --bg: #0c3428;
+    --glow: rgba(47, 230, 207, .07);
+    --topbar-bg: rgba(12, 52, 40, .85);
+    --surface: #154536;
+    --surface-2: #1b5141;
+    --surface-3: #113d30;
+    --card-bg: linear-gradient(160deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, .015) 60%), #134232;
+    --ink: #f1f7f4;
+    --ink-2: #c6dbd3;
+    --muted: #8fb1a5;
+    --line: rgba(255, 255, 255, .1);
+    --line-2: rgba(255, 255, 255, .06);
+    --line-strong: rgba(255, 255, 255, .2);
+    --accent: #2fe6cf;
+    --accent-2: #5cf0dc;
+    --accent-soft: rgba(47, 230, 207, .14);
+    --on-accent: #06281f;
+    --link: #5cf0dc;
+    --brand-ink: #06281f;
+    --navbar-bg: #f8f6ef;
+    --navbar-ink: #1f3a31;
+    --ico-active-bg: #2fe6cf;
+    --ico-active-ink: #06281f;
+    --violet: #b3a6ff;
+    --lime: #2fe6cf;
+    --clay: #9fc0b4;
+    --good: #6fe0a6;
+    --good-soft: rgba(111, 224, 166, .15);
     --warn: #f1c065;
-    --warn-soft: rgba(241, 192, 101, .14);
-    --bad: #ff8b7b;
-    --bad-soft: rgba(255, 139, 123, .14);
-    --bad-line: rgba(255, 139, 123, .45);
-    --info: #aec4ff;
-    --info-soft: rgba(126, 156, 255, .13);
-    --est: #b6a9ff;
-    --est-soft: rgba(142, 123, 246, .17);
-    --est-line: rgba(142, 123, 246, .45);
-    --est-bg: rgba(142, 123, 246, .06);
-    --invalid-bg: rgba(255, 139, 123, .08);
-    --changed: rgba(182, 238, 44, .16);
-    --focus: rgba(182, 238, 44, .35);
-    --scrim: rgba(6, 7, 9, .7);
-    --shadow: 0 12px 32px rgba(0, 0, 0, .25);
-    --modal-shadow: 0 30px 90px rgba(0, 0, 0, .65);
-    --toast-bg: #f3f4f6;
-    --toast-ink: #15171c;
-    --chart-1: #b6ee2c;
-    --chart-2: #8a9099;
-    --chart-3: #a596ff;
-    --chart-4: #5c626c;
+    --warn-soft: rgba(241, 192, 101, .15);
+    --bad: #ff9584;
+    --bad-soft: rgba(255, 149, 132, .15);
+    --bad-line: rgba(255, 149, 132, .45);
+    --info: #b3c8ff;
+    --info-soft: rgba(126, 156, 255, .14);
+    --est: #c0b6ff;
+    --est-soft: rgba(142, 123, 246, .2);
+    --est-line: rgba(160, 145, 255, .5);
+    --est-bg: rgba(142, 123, 246, .07);
+    --invalid-bg: rgba(255, 149, 132, .08);
+    --changed: rgba(47, 230, 207, .16);
+    --focus: rgba(47, 230, 207, .35);
+    --scrim: rgba(3, 16, 12, .7);
+    --shadow: 0 12px 32px rgba(0, 0, 0, .22);
+    --modal-shadow: 0 30px 90px rgba(0, 0, 0, .55);
+    --toast-bg: #f8f6ef;
+    --toast-ink: #0c3428;
+    --chart-1: #2fe6cf;
+    --chart-2: #9fc0b4;
+    --chart-3: #b3a6ff;
+    --chart-4: #4f7a6c;
     color-scheme: dark;
+  }
+  /* Lists and tables sit on cream panels, like paper on the green desk. */
+  :root[data-theme="dark"] .table-wrap, :root[data-theme="dark"] .paper {
+    --surface: #fbf9f3; --surface-2: #f0ece1; --surface-3: #fbf9f3; --card-bg: #fbf9f3;
+    --ink: #12261f; --ink-2: #3a5048; --muted: #6a7e76;
+    --line: #e2dccf; --line-2: #ebe6da; --line-strong: #cdc5b4;
+    --accent-soft: #d6f6f0; --link: #0a7a6a;
+    --good: #137a4a; --good-soft: #dcf2e5; --warn: #8f5d00; --warn-soft: #f8ecd2;
+    --bad: #b8372a; --bad-soft: #f8e2de; --bad-line: #ecc0ba; --info: #2f4c80; --info-soft: #e5ebf7;
+    --est: #5747c9; --est-soft: #ebe8fb; --est-line: #c6bff4; --est-bg: #faf9ff;
+    --invalid-bg: #fff6f4; --changed: #d9f7f1; --focus: rgba(10, 122, 106, .28);
+    color: var(--ink); color-scheme: light;
   }
 }
 * { box-sizing: border-box; }
@@ -147,11 +159,10 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
 }
 .brand { display: flex; gap: 10px; align-items: center; color: var(--ink); flex: 0 0 auto; }
 .brand:hover { text-decoration: none; }
-.brand-mark { width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: var(--brand-ink); display: grid; place-items: center; font-weight: 700; font-size: 17px; flex: 0 0 40px; }
-.brand-logo { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; }
+.brand-logo { height: 42px; width: auto; max-width: 140px; object-fit: contain; border-radius: 10px; }
 .brand-text { display: flex; flex-direction: column; line-height: 1.2; }
-.brand-name { font-weight: 600; }
-.brand-sub { font-size: 11px; color: var(--muted); }
+.brand-name { font-weight: 600; font-size: 15px; white-space: nowrap; }
+.brand-sub { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .appnav { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
 .navlead { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--line); color: var(--ink-2); }
 .navlead svg { width: 18px; height: 18px; }
@@ -358,7 +369,6 @@ dl.kv dd { margin: 0; }
   .g2, .g3, .g4 { grid-template-columns: 1fr; }
   .product-hero { flex-direction: column; }
   .card { padding: 18px; }
-  .brand-sub { display: none; }
 }
 @media (max-width: 560px) {
   .appnav { flex-wrap: wrap; }
@@ -454,16 +464,15 @@ tr.compact-row td { padding-top: 6px; padding-bottom: 6px; }
 /* lime highlight card and light-weight figures */
 .kpi .value { font-weight: 400; font-size: 28px; letter-spacing: -.02em; }
 .kpi.hero { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.kpi.hero .label, .kpi.hero .foot { color: rgba(16, 20, 10, .72); }
+.kpi.hero .label, .kpi.hero .foot { color: rgba(6, 40, 31, .72); }
 .kpi.hero .foot a { color: var(--on-accent); text-decoration: underline; }
 .kpi.hero .value { font-size: 34px; }
 .kpi.hero .neg, .kpi.hero .pos { color: inherit; }
-.kpi.hero .tag { background: rgba(16, 20, 10, .12); color: var(--on-accent); }
+.kpi.hero .tag { background: rgba(6, 40, 31, .12); color: var(--on-accent); }
 .pcard-price, .sum-value { font-weight: 500; }
 .page-head { margin: 18px 0 24px; }
 .kpis { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
 @media (max-width: 1440px) {
-  .brand-text { display: none; }
   .navlead { display: none; }
   .navpill a { padding: 8px 12px; }
   .appbar { gap: 12px; }

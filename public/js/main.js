@@ -57,7 +57,6 @@ const refreshChrome = debounce(async () => {
     document.getElementById('brand-name').textContent = settings.business.name || 'Taksa Studios';
     const logo = document.getElementById('brand-logo');
     logo.hidden = !settings.business.logo;
-    document.getElementById('brand-mark').hidden = !!settings.business.logo;
     if (settings.business.logo) logo.src = settings.business.logo;
     const foot = document.getElementById('sidebar-foot');
     foot.textContent = `Currency ₹ INR · costing ${settings.inventory.costingMethod === 'fifo' ? 'FIFO' : 'weighted average'}`;

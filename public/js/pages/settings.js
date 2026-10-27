@@ -42,7 +42,7 @@ async function business(body, s) {
     ],
   });
   body.querySelector('[data-logo]').addEventListener('change', async (e) => {
-    try { const logo = await resizeImage(e.target.files[0], 256, 0.9); await PUT('/api/settings', { business: { logo } }); invalidate(); toast('Logo saved.'); (await import('../main.js')).rerender(); } catch (err) { showError(err); }
+    try { const logo = await resizeImage(e.target.files[0], 320, 0.9, 'image/png'); // PNG keeps a transparent background await PUT('/api/settings', { business: { logo } }); invalidate(); toast('Logo saved.'); (await import('../main.js')).rerender(); } catch (err) { showError(err); }
   });
   body.querySelector('[data-clear-logo]')?.addEventListener('click', async () => { await PUT('/api/settings', { business: { logo: null } }); invalidate(); (await import('../main.js')).rerender(); });
 }
