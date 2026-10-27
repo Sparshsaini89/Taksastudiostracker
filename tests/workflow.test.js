@@ -261,3 +261,31 @@ test('filament purchases: weight, price and colour go into stock and costing', a
   await put(`/api/e/filament_colours/${st.colour.id}`, { name: 'Peak Green Matte' });
   assert.equal((await get(`/api/materials/${again.id}`)).name, 'eSUN PLA+ Peak Green Matte');
 });
+
+test('Numakers colours: PLA+ codes verified, other lines approximate, added once to existing libraries', async () => {
+  const lib = await get('/api/e/filament_colours');
+  const nm = lib.filter((c) => c.brand === 'Numakers');
+  assert.equal(nm.length, 211);
+  const apricot = nm.find((c) => c.material === 'PLA+' && c.name === 'Apricot');
+  assert.equal(apricot.hex, '#E6BAA8');
+  assert.equal(apricot.verified, 1);
+  assert.equal(nm.filter((c) => c.verified).length, 41, 'only PLA+ codes are published by Numakers');
+  const plaBlack = nm.find((c) => c.material === 'PLA' && c.name === 'Pitch Black');
+  assert.equal(plaBlack.verified, 0);
+  assert.equal(plaBlack.hex, '#0E0E10');
+  assert.ok(nm.find((c) => c.material === 'Dual/Tri-Color Silk PLA' && c.name === 'Red-Gold').family === 'multicolour');
+
+  // A database from the first release (starter library only, one colour deleted) gains Numakers
+  // on next start, and the deleted starter colour does not come back.
+  const db = app.db;
+  db.run("DELETE FROM filament_colours WHERE brand = 'Numakers'");
+  db.run("DELETE FROM filament_colours WHERE brand = 'Bambu Lab' AND material = 'ABS' AND name = 'Olive'");
+  db.run("DELETE FROM settings WHERE key = 'filament_library_sets'");
+  db.run("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES ('filament_library_seeded', '{}', '2026-10-27')");
+  await stop(); await start();
+  const after = await get('/api/e/filament_colours');
+  assert.equal(after.filter((c) => c.brand === 'Numakers').length, 211);
+  assert.ok(!after.some((c) => c.brand === 'Bambu Lab' && c.material === 'ABS' && c.name === 'Olive'), 'deleted colours stay deleted');
+  await stop(); await start();
+  assert.equal((await get('/api/e/filament_colours')).length, after.length, 'restarting adds nothing twice');
+});

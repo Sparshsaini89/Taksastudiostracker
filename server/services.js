@@ -414,16 +414,24 @@ export function createServices(db) {
       WHERE m.kind = 'filament' AND t.type IN ('purchase', 'opening') ORDER BY t.date DESC, t.id DESC LIMIT 500`);
     return { materials: mats, purchases };
   }
-  function seedFilamentLibrary(starter) {
-    if (db.get("SELECT 1 FROM settings WHERE key = 'filament_library_seeded'")) return 0;
+  // Each colour set is added once; entries already present (or edited) are left alone and
+  // a set is never re-added after you delete colours from it.
+  function seedFilamentLibrary(sets) {
+    const done = new Set(parse(db.get("SELECT value FROM settings WHERE key = 'filament_library_sets'")?.value, []));
+    if (db.get("SELECT 1 FROM settings WHERE key = 'filament_library_seeded'")) done.add('starter-v1'); // first release
     let added = 0;
+    const todo = sets.filter((s) => !done.has(s.id));
+    if (!todo.length) return 0;
     db.tx(() => {
-      for (const r of starter) {
-        if (db.get('SELECT 1 FROM filament_colours WHERE brand = ? COLLATE NOCASE AND material = ? COLLATE NOCASE AND name = ? COLLATE NOCASE', r.brand, r.material, r.name)) continue;
-        db.insert('filament_colours', { ...r, created_at: now(), updated_at: now() });
-        added++;
+      for (const set of todo) {
+        for (const r of set.rows()) {
+          if (db.get('SELECT 1 FROM filament_colours WHERE brand = ? COLLATE NOCASE AND material = ? COLLATE NOCASE AND name = ? COLLATE NOCASE', r.brand, r.material, r.name)) continue;
+          db.insert('filament_colours', { ...r, created_at: now(), updated_at: now() });
+          added++;
+        }
+        done.add(set.id);
       }
-      db.run("INSERT INTO settings (key, value, updated_at) VALUES ('filament_library_seeded', ?, ?)", JSON.stringify({ added, at: now() }), now());
+      db.run("INSERT INTO settings (key, value, updated_at) VALUES ('filament_library_sets', ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at", JSON.stringify([...done]), now());
     });
     return added;
   }

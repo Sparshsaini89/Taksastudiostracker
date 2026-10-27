@@ -31,7 +31,10 @@ export function guessFamily(name, multi) {
     ['gray', 'grey'], ['grey', 'grey'], ['brown', 'brown'], ['chocolate', 'brown'], ['caramel', 'brown'], ['terracotta', 'brown'], ['peanut', 'brown'],
     ['pink', 'pink'], ['magenta', 'pink'], ['sakura', 'pink'], ['plum', 'purple'], ['purple', 'purple'], ['lilac', 'purple'], ['lavender', 'purple'],
     ['red', 'red'], ['maroon', 'red'], ['scarlet', 'red'], ['orange', 'orange'], ['tangerine', 'orange'], ['yellow', 'yellow'],
-    ['green', 'green'], ['mint', 'green'], ['olive', 'green'], ['lime', 'green'], ['jade', 'white'], ['blue', 'blue'], ['cyan', 'blue'], ['turquoise', 'blue'], ['azure', 'blue']];
+    ['green', 'green'], ['mint', 'green'], ['olive', 'green'], ['lime', 'green'], ['jade', 'white'], ['blue', 'blue'], ['cyan', 'blue'], ['turquoise', 'blue'], ['azure', 'blue'],
+    ['transparent', 'transparent'], ['clear', 'transparent'], ['arctic', 'transparent'], ['natural', 'beige'], ['skin', 'beige'], ['apricot', 'orange'], ['khaki', 'brown'],
+    ['wood', 'brown'], ['ruby', 'red'], ['wine', 'red'], ['navy', 'blue'], ['lagoon', 'blue'], ['neptune', 'blue'], ['nebula', 'purple'], ['obsidian', 'black'],
+    ['molten', 'orange'], ['comet', 'grey'], ['titan', 'grey'], ['midnight', 'black'], ['lilac', 'purple'], ['violet', 'purple'], ['mauve', 'purple'], ['magenta', 'pink']];
   for (const [w, f] of words) if (n.includes(w)) return f;
   return 'specialty';
 }
@@ -49,3 +52,62 @@ export function starterColours() {
   const others = OTHER_BRANDS.flatMap((brand) => BASIC.map(([name, hex]) => ({ brand, material: 'PLA', name, hex, family: guessFamily(name, false), finish: 'standard', verified: 0, source: 'Starter list (approximate screen colour)', notes: null })));
   return [...bambu, ...others];
 }
+
+// ---------------------------------------------------------------- Numakers (India)
+// Colour names per product line are from the Numakers product catalogue (india.numakers.com).
+// PLA+ HEX codes are the ones Numakers publishes next to each colour on its PLA+ product page,
+// so those entries are verified. Other lines reuse the PLA+ code when the colour name is the
+// same, otherwise get an approximate screen colour; both are marked approximate.
+const NUMAKERS_PLA_PLUS = {
+  'Pure White': '#F1ECE1', 'Cool White': '#EEF3F8', 'Bone White': '#ACA79D', 'Ivory White': '#E6D2B5', Transparent: '#F5F5F5', 'Light Beige': '#D7CAAB',
+  Apricot: '#E6BAA8', 'Lemon Yellow': '#F9A800', 'Fluorescent Yellow': '#FFF600', 'Bahama Yellow': '#FFCC33', 'Fluorescent Orange': '#FF4D08', 'Outrageous Orange': '#E25303',
+  'Terracotta Orange': '#D67842', 'Rust Copper': '#8D4931', 'Nuclear Red': '#BB1E10', 'Imperial Red': '#6E0B05', 'Cotton Candy Pink': '#F2B3C0', 'Atomic Pink': '#D8A0A6',
+  Magenta: '#CC3366', 'Mauve Purple': '#844C82', 'Lavender Violet': '#76689A', 'Thanos Purple': '#6843B4', 'Cobalt Blue': '#041732', 'Royal Blue': '#00387B',
+  'Light Blue': '#007CB0', 'Water Blue': '#1A7585', 'Lagoon Blue': '#048B8C', 'Teal Blue': '#7EBAB5', 'Fluorescent Green': '#00B51B', 'Ryobix Green': '#CCDA46',
+  'Grass Green': '#61993B', 'Forest Green': '#008351', 'Army Green': '#50533C', 'Military Khaki': '#755F3E', 'Beige Brown': '#986E52', 'Chocolate Brown': '#4C2B20',
+  'Simply Silver': '#8B97A3', 'Light Gray': '#8C969D', 'Dark Gray': '#52595D', 'Midnight Gray': '#383F44', 'Pitch Black': '#0E0E10',
+};
+// [material, finish, [name | [name, approximate hex], …]]; a bare name uses the PLA+ code of the same name.
+const NUMAKERS_LINES = [
+  ['PLA', 'standard', ['Pure White', ['Ivory', '#E6D2B5'], 'Transparent', 'Apricot', 'Lemon Yellow', 'Fluorescent Yellow', 'Bahama Yellow', 'Fluorescent Orange', 'Outrageous Orange', 'Rust Copper', 'Nuclear Red', 'Atomic Pink', 'Magenta', 'Lavender Violet', 'Thanos Purple', 'Royal Blue', 'Light Blue', 'Lagoon Blue', 'Fluorescent Green', 'Ryobix Green', 'Grass Green', 'Forest Green', 'Army Green', 'Beige Brown', 'Chocolate Brown', 'Simply Silver', 'Light Gray', 'Dark Gray', 'Midnight Gray', 'Pitch Black']],
+  ['PETG-HS', 'standard', ['Pitch Black', 'Pure White', 'Lemon Yellow', 'Mauve Purple', 'Nuclear Red', 'Outrageous Orange', 'Royal Blue', 'Light Gray', 'Grass Green', 'Transparent', 'Atomic Pink', 'Forest Green', 'Light Blue', 'Midnight Gray', 'Simply Silver', 'Thanos Purple', 'Army Green']],
+  ['ABS', 'standard', ['Pitch Black', 'Pure White', 'Lemon Yellow', ['Apple Red', '#C1121F'], ['Burnt Orange', '#CC5500'], 'Royal Blue', 'Light Gray', 'Grass Green', ['Natural', '#EDE6D6']]],
+  ['ASA', 'standard', ['Pitch Black', 'Pure White', 'Lemon Yellow', ['Apple Red', '#C1121F'], ['Burnt Orange', '#CC5500'], 'Royal Blue', 'Light Gray', 'Grass Green']],
+  ['PLA Matte', 'matte', [['Ruby Red', '#9B111E'], ['Sakura Pink', '#F2B8C6'], ['Skin', '#E8C4A8'], ['Sunshine Yellow', '#FFD23F'], ['Mint Green', '#A8E6CF'], ['Ice Blue', '#A5D8E6'], ['Olive Green', '#6B7A3A'], ['Navy Blue', '#1F2A44'], ['Moon Gray', '#A7A9AC'], ['Lilac Purple', '#B8A2D1'], ['Beige', '#E6D5B8'], ['White', '#F2F2F2'], ['Black', '#1C1C1C']]],
+  ['PLA Silk', 'silk', [['Gold', '#D4AF37'], ['Enchanted Gold', '#C9A23F'], ['Silver', '#C0C0C0'], ['Copper', '#B87333'], ['Bronze', '#B08D57'], ['Molten Sol', '#E8762C'], ['Forest Green', '#0B6E4F'], ['Blue', '#1F5FBF'], ['Purple', '#7B3FA0'], ['Obsidian Night', '#1B1B2F']]],
+  ['PLA Silk (New)', 'silk', [['Silk Copper', '#B87333'], ['Silk Orange', '#F28C28'], ['Silk Red', '#C8102E'], ['Silk Yellow', '#F5D33F'], ['Silk Molten Gold', '#E1A53A'], ['Silk Antique Gold', '#B8954A'], ['Silk Mint Green', '#98E2C6'], ['Silk Christmas Green', '#1E7B3C'], ['Silk Blue', '#1F6FD6'], ['Silk Lagoon', '#0E8C8C'], ['Silk Deep Blue', '#12307A'], ['Silk Lilac', '#C3A6E0'], ['Silk Purple', '#7B3FA0'], ['Silk Pale Lavender', '#DCCFF0'], ['Silk Petal Pink', '#F6C6D0'], ['Silk Pink', '#F28FB0'], ['Silk White', '#F4F4F4'], ['Silk Silver', '#C8C8C8'], ['Silk Black', '#1A1A1A']]],
+  ['Dual/Tri-Color Silk PLA', 'multicolour', [['Copper-Silver-Gold', '#B87333'], ['Blue-Green-Gold', '#1F5FBF'], ['Black-Purple-Gold', '#1A1A1A'], ['Black-Purple-Orange', '#1A1A1A'], ['Silver-Purple-Blue', '#C0C0C0'], ['Green-Magenta-Blue', '#1E8E3E'], ['Red-Yellow-Blue', '#C0392B'], ['Red-Orange-Gold', '#C0392B'], ['Red-Blue-White', '#C0392B'], ['Black-Gold', '#1A1A1A'], ['Blue-Magenta', '#1F5FBF'], ['Purple-Black', '#6A3D9A'], ['Red-Black', '#C0392B'], ['Red-Gold', '#C0392B']]],
+  ['PLA Metallic', 'metallic', [['Sunset Bronze', '#B4783A'], ['Burnished Copper', '#A0522D'], ['Tungsten Brown', '#5C4A3D'], ['Burnt Copper', '#8B4513'], ['Titanium Blue', '#3E5F8A'], ['Ferrous Green', '#3C6E47']]],
+  ['PLA Glow in the Dark', 'glow', [['Green', '#9EF01A'], ['Orange', '#FFB347'], ['Pink', '#FF9ECF'], ['Blue', '#7EC8E3'], ['Aqua Blue', '#7FFFD4']]],
+  ['PLA Starlight', 'specialty', [['Nebula', '#3B2A5C'], ['Comet', '#4A4F5A'], ['Titan', '#6E6A64'], ['Midnight', '#141B2D'], ['Neptune', '#1F3F7A']]],
+  ['PLA Stone', 'specialty', [['White', '#E8E4DC']]],
+  ['PLA Wood', 'specialty', [['Wood', '#A67B5B']]],
+  ['PLA-CF', 'matte', [['Black', '#1A1A1A'], ['Wine Red', '#722F37'], ['Lemongrass Green', '#A3B86C'], ['Denim Blue', '#3B5B7E']]],
+  ['PETG CF', 'matte', [['Black', '#1A1A1A'], ['Volcanic Rock Gray', '#4A4A4A'], ['Tactical Green', '#4B5320'], ['Denim Blue', '#3B5B7E'], ['Purple', '#5E3A87']]],
+  ['PETG Translucent', 'translucent', [['Blue', '#2F6FD6'], ['Ice Blue', '#A8D8EA'], ['Arctic', '#DDEFF5'], ['Pink', '#F4A7C0'], ['Hot Pink', '#FF4FA3'], ['Red', '#D7263D'], ['Orange', '#F28C28'], ['Green', '#2FA84F'], ['Yellow', '#F7E03C'], ['Ice Blue Glitter', '#A8D8EA'], ['Arctic Glitter', '#DDEFF5'], ['Pink Glitter', '#F4A7C0'], ['Orange Glitter', '#F28C28'], ['Green Glitter', '#2FA84F']]],
+  ['TPU 95A', 'standard', [['White', '#F2F2F2'], ['Yellow', '#F7D200'], ['Red', '#C8102E'], 'Royal Blue', 'Light Blue', ['Green', '#2FA84F'], 'Light Gray', ['Black', '#1A1A1A'], ['Black-White-Red-Light Blue', '#1A1A1A']]],
+];
+const NM_VERIFIED = 'Numakers PLA+ product page colour code (india.numakers.com)';
+export function numakersColours() {
+  const rows = Object.entries(NUMAKERS_PLA_PLUS).map(([name, hex]) => ({ brand: 'Numakers', material: 'PLA+', name, hex, family: guessFamily(name, false), finish: 'standard', verified: 1, source: NM_VERIFIED, notes: null }));
+  for (const [material, finish, list] of NUMAKERS_LINES) {
+    for (const item of list) {
+      const [name, own] = Array.isArray(item) ? item : [item, null];
+      const multi = finish === 'multicolour' || name.split('-').length > 2;
+      rows.push({
+        brand: 'Numakers', material, name, hex: own || NUMAKERS_PLA_PLUS[name], family: guessFamily(name, multi), finish: multi ? 'multicolour' : finish,
+        verified: 0,
+        source: own ? 'Numakers colour name; swatch is an approximate screen colour' : 'Numakers PLA+ code for the same colour name (approximate for this material)',
+        notes: multi ? 'Multi-colour spool: swatch shows the first colour.' : null,
+      });
+    }
+  }
+  return rows;
+}
+
+// Colour sets added to the library once each (tracked in settings), so new sets reach
+// existing databases without re-adding anything that was deleted.
+export const COLOUR_SETS = [
+  { id: 'starter-v1', rows: () => starterColours() },
+  { id: 'numakers-v1', rows: () => numakersColours() },
+];

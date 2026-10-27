@@ -147,7 +147,7 @@ async function libraryTab(body, query) {
       <label class="check" style="margin-bottom:10px"><input type="checkbox" data-f="archived" ${f.archived ? 'checked' : ''}> Show hidden</label></div>
     <p class="muted small">${swatch('#FFFFFF')} Swatches are screen colours. <b>Verified</b> entries use the manufacturer's published colour reference; <b>Approximate</b> ones are starting points, so check them against your spool.</p>
     <div data-t></div>`;
-  const kind = (c) => (c.verified ? 'verified' : /starter/i.test(c.source || '') ? 'approximate' : 'custom');
+  const kind = (c) => (c.verified ? 'verified' : /starter|approximate/i.test(c.source || '') ? 'approximate' : 'custom');
   const list = rows.filter((c) => (f.archived || !c.archived) && (!f.brand || c.brand === f.brand) && (!f.material || c.material === f.material) && (!f.family || c.family === f.family) && (!f.finish || c.finish === f.finish) && (!f.source || kind(c) === f.source));
   dataTable(body.querySelector('[data-t]'), {
     rows: list, pageSize: 50, empty: 'No colours match.', rowClass: (c) => `compact-row${c.archived ? ' muted-row' : ''}`,

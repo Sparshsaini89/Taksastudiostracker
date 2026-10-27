@@ -99,9 +99,9 @@ and asks for the three secret values.
 ```bash
 npm test
 ```
-61 automated tests: 26 check calculations against hand-worked examples, 13 run the
+62 automated tests: 26 check calculations against hand-worked examples, 13 run the
 acceptance criteria end to end through the API with a real database on disk, 3 check password protection,
-5 check the cloud copy, and 12 check the connected workflows (orders, stock reservation, sales, returns,
+5 check the cloud copy, and 13 check the connected workflows (orders, stock reservation, sales, returns,
 direct sales, expenses, reports, filament purchases, the colour library and upgrading an older database).
 
 ```
@@ -117,7 +117,7 @@ direct sales, expenses, reports, filament purchases, the colour library and upgr
 ✔ orders: revenue only when recognized, stock + COGS, returns
 ✔ scenario is kept separate until explicitly applied
 ✔ demo data loads, is labelled, and can be removed
-ℹ tests 61 · pass 61 · fail 0
+ℹ tests 62 · pass 62 · fail 0
 ```
 Acceptance criterion 10 ("all calculations tested against manually verified examples") is covered by
 `tests/calc.test.js`. The hand calculations are in its comments and in [docs/CALCULATIONS.md](docs/CALCULATIONS.md).
@@ -147,6 +147,7 @@ The sidebar has the everyday sections first, then *Workshop & setup* (Machines, 
 
 ### Filament colour library
 - Bambu Lab colours (PLA Basic, PLA Matte, PLA Silk, PLA Silk+, PETG HF, PETG Basic, ABS, TPU 95A HF) come from the colour table published in Bambu Studio and are marked **Verified**.
+- **Numakers:** every colour in all 18 filament lines (211 colours). PLA+ colours use the HEX codes Numakers publishes on its PLA+ page and are **Verified**; other lines reuse the PLA+ code for the same colour name or an approximate swatch, marked **Approximate**.
 - eSUN, SUNLU, Creality, Polymaker, Hatchbox, Prusament, Elegoo and Overture start with basic PLA colours marked **Approximate**: the swatch is a screen colour, so check it against your spool.
 - Colours you add are marked **Custom**. The same colour name from two brands is always two entries.
 - Every filament purchase is stored as one material per colour, so the colour shows in Inventory, product costing and production.

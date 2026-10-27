@@ -9,7 +9,7 @@ import { createServices, HttpError, ENTITY_SPECS } from './services.js';
 import { createAnalytics } from './analytics.js';
 import { toCsv, toXlsx, tableColumns, makeBackup, saveBackupFile, listBackupFiles, readBackupFile, restoreBackup, verifyBackup, integrityCheck } from './exporter.js';
 import { seedBaseConfig, seedDemo, removeDemo, demoStatus } from './demo.js';
-import { starterColours } from './filament-colours.js';
+import { COLOUR_SETS } from './filament-colours.js';
 import { computeCostSheet } from '../shared/calc.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -24,7 +24,7 @@ export function createApp({ dataDir, dbFile, password = null, trustProxy = false
   const svc = createServices(db);
   const an = createAnalytics(svc);
   seedBaseConfig(svc);
-  svc.seedFilamentLibrary(starterColours());
+  svc.seedFilamentLibrary(COLOUR_SETS);
 
   const sessions = new Set();
   const pwHash = password ? createHash('sha256').update(password).digest() : null;

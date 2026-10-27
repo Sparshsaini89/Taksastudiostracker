@@ -395,4 +395,4 @@ export function swatch(hex, { family = '', title = '' } = {}) {
   const cls = `swatch${ring ? ' ring' : ''}${family === 'multicolour' ? ' multi' : ''}${family === 'transparent' ? ' clear' : ''}`;
   return `<span class="${cls}" style="background:${/^#[0-9a-f]{6}$/i.test(hex || '') ? hex : 'transparent'}" title="${esc(title || hex || 'No colour set')}" aria-hidden="true"></span>`;
 }
-export const colourSourceTag = (c) => (c.verified ? '<span class="tag good" title="Colour reference published by the manufacturer">Verified</span>' : /starter/i.test(c.source || '') ? '<span class="tag" title="Approximate screen colour: check against your spool">Approximate</span>' : '<span class="tag info" title="Added by you">Custom</span>');
+export const colourSourceTag = (c) => (c.verified ? '<span class="tag good" title="Colour reference published by the manufacturer">Verified</span>' : /starter|approximate/i.test(c.source || '') ? '<span class="tag" title="Approximate screen colour: check against your spool">Approximate</span>' : '<span class="tag info" title="Added by you">Custom</span>');
