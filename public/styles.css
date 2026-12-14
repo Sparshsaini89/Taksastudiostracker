@@ -1,116 +1,114 @@
-/* Taksa Studios — deep green workspace with an aqua accent and cream panels: top pill
-   navigation, large light-weight headings, rounded panels and round icon buttons.
-   Dark (green) is the default; html[data-theme="light"] switches to the cream version. */
+/* Taksa Studios storefront palette: warm paper, olive green and burnt terracotta. */
 :root {
-  --bg: #f3f0e7;
-  --glow: rgba(47, 230, 207, .10);
-  --topbar-bg: rgba(243, 240, 231, .85);
-  --surface: #fbf9f3;
-  --surface-2: #efebe0;
-  --surface-3: #fbf9f3;
-  --card-bg: #fbf9f3;
-  --ink: #12261f;
-  --ink-2: #3a5048;
-  --muted: #6a7e76;
-  --line: #e2dccf;
-  --line-2: #ebe6da;
-  --line-strong: #cdc5b4;
-  --accent: #2fe6cf;          /* aqua: backgrounds, bars, active pills */
-  --accent-2: #22d4bd;
-  --accent-soft: #d6f6f0;
-  --on-accent: #06281f;
-  --link: #0a7a6a;            /* aqua readable as text on cream */
-  --brand-ink: #06281f;
-  --navbar-bg: #0f3d2f;       /* the pill menu is the inverse of the page */
-  --navbar-ink: #d3e6df;
-  --ico-active-bg: #2fe6cf;
-  --ico-active-ink: #06281f;
+  --bg: #f7f5ee;
+  --glow: rgba(56, 73, 54, .06);
+  --topbar-bg: rgba(247, 245, 238, .94);
+  --surface: #fffdf8;
+  --surface-2: #eeece3;
+  --surface-3: #fffdf8;
+  --card-bg: #fffdf8;
+  --ink: #252b23;
+  --ink-2: #384936;
+  --muted: #686b60;
+  --line: #dcdcd2;
+  --line-2: #e7e5dc;
+  --line-strong: #c5c7b9;
+  --accent: #b87950;
+  --accent-2: #a96d45;
+  --accent-soft: #f1e3d8;
+  --on-accent: #fffdf8;
+  --link: #384936;
+  --brand-ink: #252b23;
+  --navbar-bg: #384936;
+  --navbar-ink: #f7f5ee;
+  --ico-active-bg: #b87950;
+  --ico-active-ink: #fffdf8;
   --violet: #6b5ae6;
-  --lime: #2fe6cf;
-  --clay: #8aa39a;
-  --good: #137a4a;
-  --good-soft: #dcf2e5;
+  --lime: #74866a;
+  --clay: #b4aa94;
+  --good: #3d7047;
+  --good-soft: #e4eee2;
   --warn: #8f5d00;
   --warn-soft: #f8ecd2;
-  --bad: #b8372a;
-  --bad-soft: #f8e2de;
-  --bad-line: #ecc0ba;
-  --info: #2f4c80;
-  --info-soft: #e5ebf7;
+  --bad: #a54132;
+  --bad-soft: #f5e4df;
+  --bad-line: #dfbdb1;
+  --info: #465b6c;
+  --info-soft: #e5ebee;
   --est: #5747c9;
   --est-soft: #ebe8fb;
   --est-line: #c6bff4;
   --est-bg: #faf9ff;
   --invalid-bg: #fff6f4;
-  --changed: #d9f7f1;
-  --focus: rgba(10, 122, 106, .28);
-  --scrim: rgba(8, 30, 23, .45);
-  --shadow: 0 1px 2px rgba(8, 30, 23, .04), 0 10px 28px rgba(8, 30, 23, .07);
-  --modal-shadow: 0 30px 80px rgba(8, 30, 23, .28);
-  --toast-bg: #0f3d2f;
+  --changed: #eee8d8;
+  --focus: rgba(184, 121, 80, .28);
+  --scrim: rgba(37, 43, 35, .45);
+  --shadow: 0 1px 2px rgba(37, 43, 35, .04), 0 10px 28px rgba(37, 43, 35, .07);
+  --modal-shadow: 0 30px 80px rgba(37, 43, 35, .22);
+  --toast-bg: #384936;
   --toast-ink: #ffffff;
-  --chart-1: #14b8a3;
-  --chart-2: #8aa39a;
-  --chart-3: #6b5ae6;
+  --chart-1: #384936;
+  --chart-2: #8d987e;
+  --chart-3: #b87950;
   --chart-4: #cdc5b4;
-  --radius: 26px;
-  --radius-sm: 12px;
-  --font: "Poppins", "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --radius: 8px;
+  --radius-sm: 5px;
+  --font: Arial, Helvetica, sans-serif;
   --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
   color-scheme: light;
 }
 /* Screen only, so printouts stay light. */
 @media screen {
   :root[data-theme="dark"] {
-    --bg: #0c3428;
-    --glow: rgba(47, 230, 207, .07);
-    --topbar-bg: rgba(12, 52, 40, .85);
-    --surface: #154536;
-    --surface-2: #1b5141;
-    --surface-3: #113d30;
-    --card-bg: linear-gradient(160deg, rgba(255, 255, 255, .06), rgba(255, 255, 255, .015) 60%), #134232;
-    --ink: #f1f7f4;
-    --ink-2: #c6dbd3;
-    --muted: #8fb1a5;
-    --line: rgba(255, 255, 255, .1);
-    --line-2: rgba(255, 255, 255, .06);
-    --line-strong: rgba(255, 255, 255, .2);
-    --accent: #2fe6cf;
-    --accent-2: #5cf0dc;
-    --accent-soft: rgba(47, 230, 207, .14);
-    --on-accent: #06281f;
-    --link: #5cf0dc;
-    --brand-ink: #06281f;
-    --navbar-bg: #f8f6ef;
-    --navbar-ink: #1f3a31;
-    --ico-active-bg: #2fe6cf;
-    --ico-active-ink: #06281f;
+    --bg: #171d18;
+    --glow: rgba(214, 161, 123, .05);
+    --topbar-bg: rgba(23, 29, 24, .92);
+    --surface: #212a22;
+    --surface-2: #303b30;
+    --surface-3: #1d261e;
+    --card-bg: #212a22;
+    --ink: #f2efe5;
+    --ink-2: #d9e1d0;
+    --muted: #b9c0b2;
+    --line: #3c473c;
+    --line-2: #303b30;
+    --line-strong: #566354;
+    --accent: #d6a17b;
+    --accent-2: #e1b18e;
+    --accent-soft: rgba(214, 161, 123, .14);
+    --on-accent: #252b23;
+    --link: #e0b392;
+    --brand-ink: #252b23;
+    --navbar-bg: #f2efe5;
+    --navbar-ink: #384936;
+    --ico-active-bg: #d6a17b;
+    --ico-active-ink: #252b23;
     --violet: #b3a6ff;
-    --lime: #2fe6cf;
-    --clay: #9fc0b4;
-    --good: #6fe0a6;
-    --good-soft: rgba(111, 224, 166, .15);
+    --lime: #9aaa8f;
+    --clay: #a4aa98;
+    --good: #9fca9f;
+    --good-soft: rgba(159, 202, 159, .14);
     --warn: #f1c065;
     --warn-soft: rgba(241, 192, 101, .15);
-    --bad: #ff9584;
-    --bad-soft: rgba(255, 149, 132, .15);
-    --bad-line: rgba(255, 149, 132, .45);
-    --info: #b3c8ff;
-    --info-soft: rgba(126, 156, 255, .14);
+    --bad: #edaa98;
+    --bad-soft: rgba(237, 170, 152, .14);
+    --bad-line: rgba(237, 170, 152, .4);
+    --info: #b6c5d1;
+    --info-soft: rgba(182, 197, 209, .13);
     --est: #c0b6ff;
     --est-soft: rgba(142, 123, 246, .2);
     --est-line: rgba(160, 145, 255, .5);
     --est-bg: rgba(142, 123, 246, .07);
     --invalid-bg: rgba(255, 149, 132, .08);
-    --changed: rgba(47, 230, 207, .16);
-    --focus: rgba(47, 230, 207, .35);
-    --scrim: rgba(3, 16, 12, .7);
+    --changed: rgba(214, 161, 123, .13);
+    --focus: rgba(214, 161, 123, .35);
+    --scrim: rgba(12, 14, 12, .7);
     --shadow: 0 12px 32px rgba(0, 0, 0, .22);
     --modal-shadow: 0 30px 90px rgba(0, 0, 0, .55);
-    --toast-bg: #f8f6ef;
-    --toast-ink: #0c3428;
-    --chart-1: #2fe6cf;
-    --chart-2: #9fc0b4;
+    --toast-bg: #f2efe5;
+    --toast-ink: #252b23;
+    --chart-1: #d6a17b;
+    --chart-2: #9aaa8f;
     --chart-3: #b3a6ff;
     --chart-4: #4f7a6c;
     color-scheme: dark;
@@ -138,7 +136,8 @@ body {
 }
 a { color: var(--link); text-decoration: none; }
 a:hover { text-decoration: underline; }
-h1, h2, h3, h4 { margin: 0; font-weight: 600; letter-spacing: -.01em; }
+h1, h2, h3, h4 { margin: 0; font-weight: 500; letter-spacing: -.01em; }
+h1, h2, h3, .brand-name { font-family: Georgia, 'Times New Roman', serif; }
 h1 { font-size: clamp(30px, 3.4vw, 44px); font-weight: 400; letter-spacing: -.03em; line-height: 1.1; }
 h2 { font-size: 19px; font-weight: 500; }
 h3 { font-size: 16px; font-weight: 500; }
@@ -155,7 +154,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
 .shell { min-height: 100vh; }
 .appbar {
   position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 18px;
-  padding: 14px 32px; background: var(--topbar-bg); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  padding: 14px 32px; background: var(--topbar-bg); border-bottom: 1px solid var(--line); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
 }
 .brand { display: flex; gap: 10px; align-items: center; color: var(--ink); flex: 0 0 auto; }
 .brand:hover { text-decoration: none; }
@@ -166,14 +165,14 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
 .appnav { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
 .navlead { width: 44px; height: 44px; flex: 0 0 44px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--line); color: var(--ink-2); }
 .navlead svg { width: 18px; height: 18px; }
-.navpill { display: flex; gap: 2px; padding: 4px; border-radius: 999px; background: var(--navbar-bg); overflow-x: auto; scrollbar-width: none; flex: 0 1 auto; min-width: 0; }
+.navpill { display: flex; gap: 2px; padding: 4px; border-radius: 4px; background: var(--navbar-bg); overflow-x: auto; scrollbar-width: none; flex: 0 1 auto; min-width: 0; }
 .navpill::-webkit-scrollbar { display: none; }
-.navpill a { padding: 8px 15px; border-radius: 999px; color: var(--navbar-ink); font-size: 13px; font-weight: 500; white-space: nowrap; transition: background .15s, color .15s; }
+.navpill a { padding: 8px 15px; border-radius: 3px; color: var(--navbar-ink); font-size: 13px; font-weight: 500; white-space: nowrap; transition: background .15s, color .15s; }
 .navpill a:hover { text-decoration: none; background: rgba(127, 127, 127, .12); }
 .navpill a.active { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .navtools { display: flex; gap: 6px; }
 .more-nav { position: relative; }
-.more-nav summary, .more-actions summary { cursor: pointer; list-style: none; padding: 9px 15px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink-2); font-size: 13px; white-space: nowrap; }
+.more-nav summary, .more-actions summary { cursor: pointer; list-style: none; padding: 9px 15px; border: 1px solid var(--line); border-radius: 3px; color: var(--ink-2); font-size: 13px; white-space: nowrap; }
 .more-nav summary::-webkit-details-marker, .more-actions summary::-webkit-details-marker { display: none; }
 .more-nav[data-current] summary { color: var(--link); border-color: var(--link); }
 .more-nav-menu { position: absolute; z-index: 50; right: 0; top: calc(100% + 8px); display: grid; grid-template-columns: 1fr 1fr; gap: 3px; min-width: 280px; padding: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--modal-shadow); }
