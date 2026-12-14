@@ -8,6 +8,28 @@ MCowBQYDK2VwAyEAZoIWs1LTUKd//Xi8TATY3X6FV1QIc8ao2K0xXJiWrBg=
 -----END PUBLIC KEY-----
 `;
 
+// Existing catalogue codes verified in the studio tracker. Keep the storefront
+// identifier stable even when the public product name or price changes.
+const catalogueCodes = new Map([
+  ['fern-lamp', 'FERN-LAMP-4IA'], ['retro-lamp', 'RETRO-LAMP-BRT'],
+  ['arc', 'STAR-LAMP-IRG'], ['flute-lamp', 'FLUTE-LAMP-WQH'],
+  ['calendar', 'PERPETUAL-CALENDER-FKY'],
+]);
+
+function resolveProduct(db, svc, sku, name, price) {
+  const code = catalogueCodes.get(sku) || sku;
+  const matches = db.all('SELECT id, archived, is_demo FROM products WHERE sku=? COLLATE NOCASE', code);
+  if (matches.length) {
+    const [p] = matches;
+    return matches.length === 1 && !p.archived && !p.is_demo ? p.id : null;
+  }
+  // A changed tracker SKU, ambiguous name or archived match needs manual review.
+  if (catalogueCodes.has(sku) || !/^[a-z0-9_-]{1,64}$/i.test(sku) ||
+      db.get('SELECT id FROM products WHERE name=? COLLATE NOCASE', name)) return null;
+  // Names and prices here come from the signed server-side catalogue only.
+  return svc.createProduct({sku:code, name, status:'active', selling_price:price}).id;
+}
+
 export function acceptWebsite(db, svc, envelope, key) {
   const { payload, signature } = envelope || {};
   if (typeof payload !== 'string' || typeof signature !== 'string' ||
@@ -27,9 +49,7 @@ export function acceptWebsite(db, svc, envelope, key) {
     if (db.get('SELECT id FROM orders WHERE order_no=?', order_no)) return { reference: order_no };
     const notes = ['taksastudios.in • Awaiting WhatsApp confirmation'];
     const items = data.lines.map(({sku, name, colour, qty, price}) => {
-      // Never guess between variants or silently add inventory to a new product.
-      const match = db.all('SELECT id FROM products WHERE sku=? COLLATE NOCASE AND archived=0 AND is_demo=0', sku);
-      let id = match.length === 1 && !data.custom ? match[0].id : null;
+      let id = data.custom ? null : resolveProduct(db, svc, sku, name, price);
       if (!id) {
         id = db.get("SELECT id FROM products WHERE sku='WEB-UNMAPPED'")?.id ??
           svc.createProduct({sku:'WEB-UNMAPPED', name:'Website request – select product before confirming'}).id;

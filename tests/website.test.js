@@ -45,6 +45,13 @@ test('signed intake survives lost cloud acknowledgement, duplicates and subseque
   assert.equal(db.get('SELECT count(*) n FROM orders').n,1);
   assert.equal(await send({...data,reference:'WEB-'+'b'.repeat(32),custom:true,lines:[{name:'Custom',sku:'custom',qty:1,price:0}]}),200);
   assert.throws(()=>svc.saveOrder({status:'confirmed'},db.get('SELECT max(id) id FROM orders').id),/select a stocked/i);
+  const star=svc.createProduct({sku:'STAR-LAMP-IRG',name:'Star Lamp',status:'active'});
+  const lines=[{sku:'arc',name:'Star Lamp',price:1499,qty:1},{sku:'cassette',name:'Cassette Card Holder',price:899,qty:1}];
+  assert.equal(await send({reference:'WEB-'+'c'.repeat(32),lines}),200);
+  const last=svc.orderDetail(db.get('SELECT max(id) id FROM orders').id);
+  assert.equal(last.items[0].product_id,star.id);
+  assert.equal(last.items[1].sku,'cassette');
+  assert.equal(svc.finishedGoods().find(p=>p.sku==='cassette').on_hand,0);
 });
 
 test('aggregate lines, competing orders, stock adjustments, discounts and damaged returns',t=>{
