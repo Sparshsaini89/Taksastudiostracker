@@ -79,6 +79,7 @@ async function editor(view, existing, query = {}) {
       actions: existing && !existing.voided ? `${['shipped', 'delivered', 'returned'].includes(existing.status) ? '<button data-return>Record return / refund</button>' : ''}<button class="btn-danger" data-void>Void order</button>` : '',
     })}
     ${existing?.voided ? `<div class="notice bad">Voided: ${esc(existing.void_reason)}</div>` : ''}
+    ${existing?.order_no.startsWith('WEB-') && existing.status === 'pending' ? `<div class="notice">Website request · Match this reference with the customer’s WhatsApp message before confirming. Confirmation reserves available stock. If stock is zero, record production or an opening count first.</div>` : ''}
     ${locked ? '<div class="notice">This order has shipped, so its products, quantities and prices are locked. Use “Record return / refund”, or cancel to put the stock back.</div>' : ''}
     <div class="split"><div class="stack">
       <div class="card"><h3>Customer</h3><div class="form-grid" style="margin-top:12px">
