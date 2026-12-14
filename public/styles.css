@@ -151,7 +151,7 @@ small, .small { font-size: 12px; }
 hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
 ::selection { background: var(--accent-soft); }
 
-/* shell: top bar with brand, pill menu, round tool buttons */
+/* shell: focused order and inventory navigation */
 .shell { min-height: 100vh; }
 .appbar {
   position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 18px;
@@ -172,6 +172,16 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 18px 0; }
 .navpill a:hover { text-decoration: none; background: rgba(127, 127, 127, .12); }
 .navpill a.active { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .navtools { display: flex; gap: 6px; }
+.more-nav { position: relative; }
+.more-nav summary, .more-actions summary { cursor: pointer; list-style: none; padding: 9px 15px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink-2); font-size: 13px; white-space: nowrap; }
+.more-nav summary::-webkit-details-marker, .more-actions summary::-webkit-details-marker { display: none; }
+.more-nav[data-current] summary { color: var(--link); border-color: var(--link); }
+.more-nav-menu { position: absolute; z-index: 50; right: 0; top: calc(100% + 8px); display: grid; grid-template-columns: 1fr 1fr; gap: 3px; min-width: 280px; padding: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--modal-shadow); }
+.more-nav-menu a { padding: 9px 11px; border-radius: 10px; color: var(--ink); font-size: 13px; }
+.more-nav-menu a:hover, .more-nav-menu a.active { background: var(--accent-soft); text-decoration: none; }
+.quick-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0; }
+.more-actions { margin: 10px 0; }
+.more-actions > div { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0; }
 .navtools .tool { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--line); color: var(--ink-2); flex: 0 0 40px; }
 .navtools .tool svg { width: 17px; height: 17px; }
 .navtools .tool:hover { color: var(--ink); border-color: var(--line-strong); }

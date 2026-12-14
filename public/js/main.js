@@ -21,11 +21,12 @@ const view = document.getElementById('view');
 let renderSeq = 0;
 
 export async function route() {
-  const hash = location.hash.replace(/^#\/?/, '') || 'dashboard';
+  const hash = location.hash.replace(/^#\/?/, '') || 'orders';
   const [pathPart, query = ''] = hash.split('?');
   const parts = pathPart.split('/').filter(Boolean);
   const page = PAGES[parts[0]] ? parts[0] : 'dashboard';
   document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === page));
+  document.querySelector('.more-nav')?.toggleAttribute('data-current', !['orders', 'inventory'].includes(page));
   document.getElementById('sidebar').classList.remove('open');
   document.getElementById('modal-root').replaceChildren();
   const seq = ++renderSeq;
@@ -105,7 +106,7 @@ box.addEventListener('keydown', (e) => {
 });
 results.addEventListener('click', () => { results.hidden = true; box.value = ''; });
 document.addEventListener('click', (e) => { if (!e.target.closest('.search-wrap')) results.hidden = true; });
-document.getElementById('menu-btn').addEventListener('click', () => document.getElementById('sidebar').classList.toggle('open'));
+document.getElementById('menu-btn')?.addEventListener('click', () => document.getElementById('sidebar').classList.toggle('open'));
 
 // ---------------- sign-in (only when TAKSA_PASSWORD is set on the server)
 window.addEventListener('taksa:login', () => {

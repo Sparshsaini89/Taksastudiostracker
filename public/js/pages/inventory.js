@@ -10,11 +10,12 @@ export async function render(el, parts, query) {
   if (parts[0] === 'material' && parts[1]) return materialDetail(el, Number(parts[1]));
   const tab = TABS.some(([k]) => k === parts[0]) ? parts[0] : 'finished';
   const settings = await store.settings();
-  el.innerHTML = `${pageHead('Inventory', { sub: `Stock is valued at <b>${settings.inventory.costingMethod === 'fifo' ? 'FIFO (first in, first out)' : 'weighted-average cost'}</b>. Stock only moves when you record purchases, production or adjustments — never when you edit a cost sheet.`, actions: '<a class="btn" href="#/filament">Filament</a><a class="btn" href="#/production/new">Record production</a><button data-txn>Record purchase / usage</button><button class="btn-primary" data-new-mat>+ New material</button>' })}
-    <nav class="tabs">${TABS.map(([k, l]) => `<a href="#/inventory/${k}" class="${tab === k ? 'active' : ''}">${l}</a>`).join('')}</nav><div data-body></div>`;
+  el.innerHTML = `${pageHead('Inventory', { sub: 'Finished products and website order stock', actions: '<button class="btn-primary" data-adj-top>Update finished stock</button><a class="btn" href="#/orders?status=pending">Review orders</a><details class="more-actions"><summary>Materials &amp; history</summary><div><a class="btn" href="#/inventory/materials">Materials</a><a class="btn" href="#/inventory/ledger">Material history</a><a class="btn" href="#/inventory/suppliers">Suppliers</a><a class="btn" href="#/filament">Filament</a><a class="btn" href="#/production/new">Record production</a><button data-txn>Record material purchase / use</button><button data-new-mat>+ New material</button></div></details>' })}
+    <nav class="tabs">${TABS.filter(([k]) => k === 'finished').map(([k, l]) => `<a href="#/inventory/${k}" class="${tab === k ? 'active' : ''}">Finished products</a>`).join('')}</nav><div data-body></div>`;
   el.querySelector('[data-new-mat]').addEventListener('click', () => materialForm(null));
   el.querySelector('[data-txn]').addEventListener('click', () => txnForm({}));
   const body = el.querySelector('[data-body]');
+  el.querySelector('[data-adj-top]').addEventListener('click', () => body.querySelector('[data-adj]')?.click());
   if (query.add === 'purchase') txnForm({ type: 'purchase', date: today() });
   if (tab === 'materials') return materialsTab(body);
   if (tab === 'ledger') return ledgerTab(body, query);
@@ -157,9 +158,7 @@ async function ledgerTab(body, query) {
 async function finishedTab(body) {
   const [rows, moves] = await Promise.all([GET('/api/finished'), GET('/api/finished/txns')]);
   const MOVE = { production: 'Production', sale: 'Shipped on order', return: 'Returned / restocked', adjustment: 'Adjustment', opening: 'Opening stock' };
-  body.innerHTML = `<div class="notice">Finished stock goes up when a production batch is completed or an order is returned, and down when an order ships. Confirmed and processing orders reserve units without removing them. Use an adjustment for counts, damage or gifts.</div>
-    <div class="actions" style="margin-bottom:12px"><button data-adj>Stock adjustment</button><a class="btn" href="#/production/new">Record production</a></div><div data-t></div>
-    <div class="card" style="margin-top:18px"><div class="card-head"><h3>Stock movement history</h3></div><div data-m></div></div>`;
+  body.innerHTML = `<div class="actions" style="margin-bottom:12px"><button class="btn-primary" data-adj>Update finished stock</button><a class="btn" href="#/production/new">Add completed products</a></div><details class="more-actions"><summary>How stock works &amp; movement history</summary><div class="notice">Confirmed orders reserve units. Shipping deducts stock. Returns restore only sellable items. Use “Update finished stock” for your physical count, damage or gifts.</div><div class="card" style="margin-top:18px"><div class="card-head"><h3>Stock movement history</h3></div><div data-m></div></div></details><div data-t></div>`;
   dataTable(body.querySelector('[data-t]'), {
     rows, onRowClick: (p) => { location.hash = `#/products/${p.id}`; },
     empty: 'No products yet.',
@@ -187,8 +186,8 @@ async function finishedTab(body) {
   body.querySelector('[data-adj]').addEventListener('click', async () => {
     const products = await store.products();
     openForm({
-      title: 'Finished-stock adjustment',
-      fields: [{ key: 'product_id', label: 'Product', type: 'select', required: true, options: opts(products) }, { key: 'qty', label: 'Units (+ add / − remove)', type: 'number', required: true, step: 1 }, { key: 'unit_cost', label: 'Unit cost for additions', type: 'money', help: 'Blank = current average or the costing estimate.' }, { key: 'date', label: 'Date', type: 'date', required: true }, { key: 'notes', label: 'Reason', required: true, wide: true }],
+      title: 'Update finished stock',
+      fields: [{ key: 'product_id', label: 'Product', type: 'select', required: true, options: opts(products) }, { key: 'qty', label: 'Units to add (use a minus number to remove)', type: 'number', required: true, step: 1 }, { key: 'unit_cost', label: 'Unit cost (optional)', type: 'money', help: 'Leave blank if unknown.' }, { key: 'date', label: 'Date', type: 'date', required: true }, { key: 'notes', label: 'Note', required: true, wide: true, placeholder: 'For example: counted on shelf' }],
       values: { date: today() },
       async onSubmit(v, close) { await POST('/api/finished/adjust', v); invalidate('products'); close(); toast('Adjustment recorded.'); finishedTab(body); },
     });

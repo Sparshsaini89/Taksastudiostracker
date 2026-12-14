@@ -6,11 +6,12 @@ export async function render(el, parts, query) {
   const d = await GET(`/api/home${qs(range)}`);
   const period = range.from || range.to ? `${range.from ? date(range.from) : 'start'} – ${range.to ? date(range.to) : 'today'}` : 'All time';
   const profitFoot = d.profit.missing.length ? `<span class="tag warn">Incomplete</span> ${esc(d.profit.missing.join('; '))}` : 'Sales − cost of goods − selling costs − expenses';
-  el.innerHTML = `${pageHead('Dashboard', { sub: period, actions: `
+  el.innerHTML = `${pageHead('Stock & orders', { sub: period, actions: `
       <a class="btn btn-primary" href="#/products/new">+ Add product</a><a class="btn" href="#/orders/new">+ Create order</a>
       <a class="btn" href="#/inventory/materials?add=purchase">+ Add inventory</a><a class="btn" href="#/expenses?add=1">+ Record expense</a><a class="btn" href="#/reports">View reports</a>` })}
     <div class="filters">${rangeFilter(range)}</div>
 
+    <div class="quick-actions"><a class="btn-primary" href="#/orders?status=pending">Review pending orders · ${n(d.orders.pending, 0)}</a><a class="btn" href="#/inventory">Update stock</a></div>
     <div class="kpis">
       ${kpi('Sales', inr(d.sales.net), `${d.sales.count} order${d.sales.count === 1 ? '' : 's'} counted as sales · after discounts &amp; refunds, excl. tax`, 'hero')}
       ${kpi('Expenses', inr(d.expenses.total), d.expenses.in_costing ? `${inr(d.expenses.in_costing)} already inside product costs` : 'Recorded in this period')}

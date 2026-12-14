@@ -8,24 +8,24 @@ import {
 } from '../core.js';
 
 const STATUS_HELP = {
-  pending: 'Recorded, not yet confirmed. Stock is not touched.',
-  confirmed: 'Confirmed by the customer. Stock is reserved for it.',
-  processing: 'Being made or packed. Stock stays reserved.',
-  shipped: 'Sent out. Finished stock is deducted (once).',
+  pending: 'Waiting for you to confirm with the customer. No stock is held.',
+  confirmed: 'Customer confirmed. Available stock is reserved.',
+  processing: 'Being made or packed. Reserved stock stays held.',
+  shipped: 'Dispatched. Stock is deducted once.',
   delivered: 'Received by the customer.',
-  cancelled: 'Reserved stock is released; shipped stock goes back.',
-  returned: 'Items came back. Use “Record return / refund”.',
+  cancelled: 'Reserved stock is released.',
+  returned: 'Record which items came back and whether they are sellable.',
 };
 
 export async function render(el, parts, query) {
   if (parts[0] === 'new') return editor(el, null, query);
   if (parts[0]) return editor(el, await GET(`/api/orders/${parts[0]}`), query);
   const status = query.status || '';
-  const [all, settings] = await Promise.all([GET(`/api/orders${qs({ from: query.from, to: query.to })}`), store.settings()]);
-  const rows = status ? all.filter((o) => o.status === status) : all;
+  const [all, settings] = await Promise.all([GET('/api/orders'), store.settings()]);
+  const rows = (status ? all.filter((o) => o.status === status) : all).sort((a, b) => Number(b.order_no.startsWith('WEB-')) - Number(a.order_no.startsWith('WEB-')) || b.id - a.id);
   const counts = Object.fromEntries(Object.keys(ORDER_STATUS).map((k) => [k, all.filter((o) => o.status === k).length]));
-  el.innerHTML = `${pageHead('Orders', { sub: `An order counts as a sale once it is <b>${esc(settings.revenue.recognition)}</b>. Creating an order never counts as a sale.`, actions: '<a class="btn" href="#/orders/new?direct=1">Record direct sale</a><a class="btn btn-primary" href="#/orders/new">+ Create order</a>' })}
-    <div class="chip-row status-chips">${[['', 'All', all.length], ...Object.entries(ORDER_STATUS).map(([k, l]) => [k, l, counts[k]])].map(([k, l, c]) => `<a class="chip${status === k ? ' on' : ''}" href="#/orders${qs({ status: k, from: query.from, to: query.to })}">${l} <span>${c}</span></a>`).join('')}</div>
+  el.innerHTML = `${pageHead('Orders', { sub: 'Website requests arrive automatically. Pending requests do not reserve stock.', actions: '<a class="btn" href="#/orders/new?direct=1">Add walk-in order</a>' })}
+    <div class="quick-actions"><a class="btn-primary" href="#/orders?status=pending">Needs review · ${counts.pending}</a><a class="btn" href="#/orders?status=confirmed">Confirmed · ${counts.confirmed}</a><a class="btn" href="#/orders?status=processing">Being prepared · ${counts.processing}</a><details class="more-actions"><summary>Other orders</summary><div>${[['', 'All', all.length], ...Object.entries(ORDER_STATUS).filter(([k]) => !['pending','confirmed','processing'].includes(k)).map(([k,l]) => [k,l,counts[k]])].map(([k,l,c]) => `<a class="btn" href="#/orders${qs({status:k,from:query.from,to:query.to})}">${l} · ${c}</a>`).join('')}</div></details></div>
     <div class="filters" style="margin-top:12px">${rangeFilter(query)}</div><div data-t></div>`;
   const go = (r) => { location.hash = `#/orders${qs({ status, from: r.from ?? el.querySelector('[data-f=from]').value, to: r.to ?? el.querySelector('[data-f=to]').value })}`; };
   el.querySelectorAll('[data-f]').forEach((x) => x.addEventListener('change', () => go({})));
@@ -54,6 +54,7 @@ async function editor(view, existing, query = {}) {
   const byId = (id) => products.find((p) => p.id === Number(id));
   const direct = !existing && query.direct === '1';
   const locked = !!existing && (existing.stock_deducted || ['shipped','delivered','returned'].includes(existing.status));
+  const isWebsiteRequest = !!existing?.order_no.startsWith('WEB-');
   const defaultChannel = channels.find((c) => c.kind === 'direct') || channels[0];
   const first = query.product ? byId(query.product) : null;
   const o = existing ? { ...existing, items: existing.items.map((i) => ({ ...i })) } : {
@@ -75,11 +76,11 @@ async function editor(view, existing, query = {}) {
     const title = existing ? `Order <span class="mono">${esc(o.order_no)}</span>${demoTag(o)}` : direct ? 'Record direct sale' : 'Create order';
     el.innerHTML = `${pageHead(title, {
       crumbs: '<a href="#/orders">Orders</a>',
-      sub: existing ? `${orderTag(existing.status)} ${paymentTag(existing.payment_status)} ${existing.recognized ? actualTag(`Sale · ${date(existing.sale_date)}`) : '<span class="tag">Not a sale yet</span>'}` : direct ? 'A sale completed on the spot: it is saved as delivered, deducts stock now and appears in Sales.' : '',
+      sub: existing ? `${orderTag(existing.status)} ${paymentTag(existing.payment_status)}` : direct ? 'Record an order placed in person.' : '',
       actions: existing && !existing.voided ? `${['shipped', 'delivered', 'returned'].includes(existing.status) ? '<button data-return>Record return / refund</button>' : ''}<button class="btn-danger" data-void>Void order</button>` : '',
     })}
     ${existing?.voided ? `<div class="notice bad">Voided: ${esc(existing.void_reason)}</div>` : ''}
-    ${existing?.order_no.startsWith('WEB-') && existing.status === 'pending' ? `<div class="notice">Website request · Match this reference with the customer’s WhatsApp message before confirming. Confirmation reserves available stock. If stock is zero, record production or an opening count first.</div>` : ''}
+    ${isWebsiteRequest && existing.status === 'pending' ? `<div class="notice">Website order · Match this reference with the customer’s WhatsApp message. Confirming reserves stock.</div>` : ''}
     ${locked ? '<div class="notice">This order has shipped, so its products, quantities and prices are locked. Use “Record return / refund”, or cancel to put the stock back.</div>' : ''}
     <div class="split"><div class="stack">
       <div class="card"><h3>Customer</h3><div class="form-grid" style="margin-top:12px">
@@ -87,7 +88,7 @@ async function editor(view, existing, query = {}) {
         <label class="field">Contact (optional)<input data-k="customer_contact" value="${esc(o.customer_contact || '')}" placeholder="Phone, email or address"></label>
         <label class="field">Order number *<input data-k="order_no" name="order_no" ${existing?.order_no.startsWith('WEB-') ? 'readonly' : ''} value="${esc(o.order_no)}"><span class="err" data-err="order_no"></span></label>
         <label class="field">Order date *<input type="date" data-k="date" name="date" value="${esc(o.date)}"></label>
-        ${[['shipped_date','Shipped'],['delivered_date','Delivered'],['paid_date','Paid']].map(([k,label]) => `<label class="field">${label} date<input type="date" data-k="${k}" value="${esc(o[k] || '')}" ${k === 'shipped_date' && existing?.stock_deducted ? 'disabled' : ''}></label>`).join('')}
+        ${isWebsiteRequest ? '' : [['shipped_date','Shipped'],['delivered_date','Delivered'],['paid_date','Paid']].map(([k,label]) => `<label class="field">${label} date<input type="date" data-k="${k}" value="${esc(o[k] || '')}" ${k === 'shipped_date' && existing?.stock_deducted ? 'disabled' : ''}></label>`).join('')}
         ${select('channel_id' , 'Sales channel', channels.map((c) => [c.id, c.name]))}
       </div></div>
       <div class="card"><div class="card-head"><h3>Products</h3><span class="hint">Choose from the catalogue. Stock shown is what's available now.</span></div>
@@ -105,14 +106,14 @@ async function editor(view, existing, query = {}) {
             <td>${locked || o.items.length === 1 ? '' : `<button class="icon-btn" data-del="${i}" aria-label="Remove line">✕</button>`}</td></tr>`;
         }).join('')}
         </tbody></table></div>${locked ? '' : '<div class="actions" style="margin-top:10px"><button class="btn-sm" data-add>+ Add product</button></div>'}</div>
-      <div class="card"><h3>Status &amp; payment</h3><div class="form-grid" style="margin-top:12px">
+      <div class="card"><h3>${isWebsiteRequest ? 'Next step' : 'Status &amp; payment'}</h3><div class="form-grid" style="margin-top:12px">
         <label class="field">Order status<select data-k="status" name="status">${statusOptions.map(([k, l]) => `<option value="${k}" ${o.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select><span class="help">${esc(STATUS_HELP[o.status] || '')}</span><span class="err" data-err="status"></span></label>
         ${o.status === 'cancelled' ? '<label class="field">Cancellation reason *<input data-k="cancel_reason" name="cancel_reason" value="' + esc(o.cancel_reason || '') + '"><span class="err" data-err="cancel_reason"></span></label>' : ''}
-        ${select('payment_status', 'Payment status', Object.entries(PAYMENT_STATUS))}
-        ${money('amount_paid', 'Amount received', o.payment_status === 'paid' ? 'Blank or 0 = full order total' : '')}
-        <label class="field wide">Notes<textarea data-k="notes">${esc(o.notes || '')}</textarea></label>
+        ${isWebsiteRequest ? '' : select('payment_status', 'Payment status', Object.entries(PAYMENT_STATUS))}
+        ${isWebsiteRequest ? '' : money('amount_paid', 'Amount received', o.payment_status === 'paid' ? 'Blank or 0 = full order total' : '')}
+        ${isWebsiteRequest ? '' : `<label class="field wide">Notes<textarea data-k="notes">${esc(o.notes || '')}</textarea></label>`}
       </div>
-      <details class="more"><summary>More: order discount, shipping, tax and fees</summary><div class="form-grid" style="margin-top:12px">
+      <details class="more"><summary>${isWebsiteRequest ? 'More order details' : 'More: order discount, shipping, tax and fees'}</summary><div class="form-grid" style="margin-top:12px">
         ${money('order_discount', 'Order discount')}${money('shipping_charged', 'Shipping charged to customer')}
         ${select('prices_include_tax', 'Prices', [[1, 'include tax (GST inside price)'], [0, 'exclude tax (added on top)']])}${money('tax_amount', 'Tax (GST) amount')}
         ${money('commission', 'Marketplace commission')}${money('payment_fee', 'Payment fees')}${money('shipping_expense', 'Shipping paid by you')}${money('packaging_expense', 'Packaging cost')}${money('other_expense', 'Other selling cost')}
@@ -120,8 +121,8 @@ async function editor(view, existing, query = {}) {
       </div><div class="actions" style="margin-top:8px"><button class="btn-sm" data-fees>Estimate fees from channel settings</button></div></details></div>
     </div>
     <div class="sticky stack"><div class="card" data-sum></div>
-      <div class="card"><button class="btn-primary" data-save ${existing?.voided ? 'disabled' : ''}>${existing ? 'Save changes' : direct ? 'Record sale' : 'Create order'}</button>
-        <p class="muted small" style="margin-top:10px">Confirmed and processing orders reserve stock. Shipping deducts it once. The order becomes a sale when it is <b>${esc(settings.revenue.recognition)}</b>.</p></div></div></div>`;
+      <div class="card"><button class="btn-primary" data-save ${existing?.voided ? 'disabled' : ''}>${isWebsiteRequest ? 'Save order status' : existing ? 'Save changes' : direct ? 'Record order' : 'Create order'}</button>
+        <p class="muted small" style="margin-top:10px">${isWebsiteRequest ? 'Pending leaves stock alone. Confirm reserves it. Shipping deducts it.' : 'Confirmed orders reserve stock. Shipped orders deduct it.'}</p></div></div></div>`;
     sum();
   }
   function sum() {
