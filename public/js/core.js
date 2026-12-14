@@ -355,6 +355,10 @@ export const photoUrl = (p) => (p.has_image || p.image ? `/api/products/${p.id}/
 export const productThumb = (p, cls = 'thumb') => { const u = photoUrl(p); return u ? `<img class="${cls}" src="${u}" alt="" loading="lazy">` : `<span class="${cls} ph" aria-hidden="true"></span>`; };
 export const ORDER_STATUS = { pending: 'Pending', confirmed: 'Confirmed', processing: 'Processing', shipped: 'Shipped', delivered: 'Delivered', cancelled: 'Cancelled', returned: 'Returned' };
 const ORDER_TAG = { pending: '', confirmed: 'info', processing: 'est', shipped: 'warn', delivered: 'actual', cancelled: 'bad', returned: 'bad' };
+export function setOrderLabels(shop) {
+  for(const k of Object.keys(ORDER_STATUS)) ORDER_STATUS[k]=shop['label_'+k] || originalLabels[k];
+}
+const originalLabels={...ORDER_STATUS};
 export const orderTag = (s) => `<span class="tag ${ORDER_TAG[s] || ''}">${esc(ORDER_STATUS[s] || s)}</span>`;
 export const PAYMENT_STATUS = { unpaid: 'Unpaid', partial: 'Partially paid', paid: 'Paid', refunded: 'Refunded' };
 const PAY_TAG = { unpaid: 'warn', partial: 'info', paid: 'actual', refunded: '' };

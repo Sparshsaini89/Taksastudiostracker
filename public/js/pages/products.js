@@ -57,12 +57,19 @@ const skuFrom = (name) => `${String(name || 'ITEM').toUpperCase().replace(/[^A-Z
 
 async function openProductForm(p) {
   const all = await store.products();
-  const cats = [...new Set(all.map((r) => r.category).filter(Boolean))].sort();
+  const shop=(await store.settings()).shop;
+  const cats=[...new Set([...all.map(r=>r.category),...(shop.categories||'').split(',').map(x=>x.trim())].filter(Boolean))].sort();
   let image = null; // only sent when a new main photo is chosen
   const fields = [
     { key: 'name', label: 'Product name', required: true },
     { key: 'sku', label: 'SKU / product ID', help: p ? 'Must be unique.' : 'Leave blank to create one from the name.' },
     { key: 'category', label: 'Category', placeholder: cats.length ? cats.slice(0, 3).join(', ') : 'Lamps, Organisers, Home decor…' },
+    {key:'availability',label:'Availability',type:'select',blank:false,options:[['ready','Ready stock'],['made','Made to order'],['off','Unavailable']]},
+    {key:'website_id',label:'Website product ID',help:'Keep this ID when changing a linked SKU.'},
+    {key:'mrp',label:'MRP',type:'money',min:0},
+    {key:'lead_days',label:'Production days',type:'number',step:1,min:0},
+    {key:'colours',label:'Colours (comma separated)',placeholder:shop.colours||'White, Black'},
+    {key:'variants',label:'Variants (comma separated)',placeholder:'Small, Large'},
     { key: 'selling_price', label: 'Selling price', type: 'money', min: 0, help: 'Pre-fills new orders.' },
     { key: 'min_stock', label: 'Low-stock level', type: 'number', min: 0, step: 1, help: 'Alert when available units reach this.' },
     { key: 'status', label: 'Status', type: 'select', blank: false, options: Object.entries(STATUS_LABEL) },
@@ -85,6 +92,8 @@ async function openProductForm(p) {
       if (p) (await import('../main.js')).rerender(); else location.hash = `#/products/${r.id}`;
     },
   });
+  m.el.querySelector('[name=category]').setAttribute('list','shop-categories');
+  m.el.insertAdjacentHTML('beforeend',`<datalist id="shop-categories">${cats.map(c=>`<option value="${esc(c)}"></option>`).join('')}</datalist>`);
   m.el.addEventListener('change', async (e) => {
     if (e.target.matches('[data-image]') && e.target.files[0]) {
       try { image = await resizeImage(e.target.files[0], 1200); m.el.querySelector('[data-preview]').innerHTML = `<img src="${image}" class="thumb" style="width:80px;height:80px">`; } catch (err) { toast(err.message, 'error'); }
@@ -100,7 +109,7 @@ async function renderDetail(el, id, tab) {
   el.innerHTML = `${pageHead(`${esc(p.name)}${demoTag(p)}`, {
     crumbs: `<a href="#/products">Product Catalogue</a> / <span class="mono">${esc(p.sku)}</span>`,
     sub: `${statusTag(p.status)} ${esc(p.category || '')} · design ${esc(rev?.version || '—')} · cost sheet v${p.current?.version_no ?? '—'}`,
-    actions: `<button data-act="edit">Edit details</button><button data-act="dup">Duplicate</button>${p.archived ? '<button data-act="unarchive">Unarchive</button>' : '<button data-act="archive">Archive</button>'}<button class="btn-danger" data-act="delete">Delete</button>`,
+    actions: `<button data-act="edit">Edit product</button><button data-act="dup">Duplicate</button>${p.archived ? '<button data-act="unarchive">Restore</button>' : '<button data-act="archive">Archive</button>'}<button class="btn-danger" data-act="delete">Delete</button>`,
   })}
   <nav class="tabs">${TABS.map(([k, l]) => `<a href="#/products/${id}/${k}" class="${tab === k ? 'active' : ''}">${l}</a>`).join('')}</nav>
   <div data-tab></div>`;
@@ -154,7 +163,7 @@ function tabOverview(box, p, reload) {
       <dt>Available stock</dt><dd>${stockTag(p.stock.status)} <b>${n(p.stock.available, 0)}</b> available · ${n(p.stock.onHand, 0)} on hand${p.stock.reserved ? ` · ${n(p.stock.reserved, 0)} reserved` : ''}</dd>
       <dt>Low-stock level</dt><dd>${n(p.min_stock, 0)}</dd>
       <dt>Added</dt><dd>${date(p.created_date)}</dd>
-    </dl><div class="actions" style="margin-top:14px"><button data-act2="edit">Edit details</button><a class="btn" href="#/orders/new?product=${p.id}">Create order</a><a class="btn" href="#/inventory/finished">Stock</a></div></div>
+    </dl><div class="actions" style="margin-top:14px"><button data-act2="edit">Edit product</button><a class="btn" href="#/orders/new?product=${p.id}">Create order</a><a class="btn" href="#/inventory/finished">Stock</a></div></div>
   </div>
   <div class="grid g2" style="margin-top:18px">
     <div class="card">

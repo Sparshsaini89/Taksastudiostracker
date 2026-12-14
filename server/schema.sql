@@ -176,6 +176,12 @@ CREATE TABLE IF NOT EXISTS sales_channels (
 );
 
 CREATE TABLE IF NOT EXISTS products (
+  mrp REAL,
+  colours TEXT,
+  variants TEXT,
+  lead_days INTEGER,
+  availability TEXT NOT NULL DEFAULT 'ready',
+  website_id TEXT,
   id INTEGER PRIMARY KEY,
   sku TEXT NOT NULL UNIQUE,
   name TEXT NOT NULL,
@@ -300,6 +306,15 @@ CREATE TABLE IF NOT EXISTS finished_txns (
 );
 
 CREATE TABLE IF NOT EXISTS orders (
+  hold_seq INTEGER,
+  phone TEXT,
+  address TEXT,
+  pincode TEXT,
+  courier TEXT,
+  tracking TEXT,
+  instructions TEXT,
+  payment_method TEXT,
+  is_test INTEGER NOT NULL DEFAULT 0,
   id INTEGER PRIMARY KEY,
   order_no TEXT NOT NULL UNIQUE,
   date TEXT NOT NULL,
@@ -333,6 +348,8 @@ CREATE TABLE IF NOT EXISTS orders (
 );
 
 CREATE TABLE IF NOT EXISTS order_items (
+  colour TEXT,
+  variant TEXT,
   id INTEGER PRIMARY KEY,
   order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
   product_id INTEGER NOT NULL REFERENCES products(id),

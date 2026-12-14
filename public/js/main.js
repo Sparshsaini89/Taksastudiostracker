@@ -1,5 +1,5 @@
 // App shell: hash router, global search, alerts pill, demo banner, sign-in.
-import { GET, POST, esc, store, invalidate, debounce, showError } from './core.js';
+import { setOrderLabels, GET, POST, esc, store, invalidate, debounce, showError } from './core.js';
 
 const PAGES = {
   dashboard: () => import('./pages/dashboard.js'),
@@ -21,6 +21,7 @@ const view = document.getElementById('view');
 let renderSeq = 0;
 
 export async function route() {
+  document.querySelector('.more-nav').open=false;
   const hash = location.hash.replace(/^#\/?/, '') || 'orders';
   const [pathPart, query = ''] = hash.split('?');
   const parts = pathPart.split('/').filter(Boolean);
@@ -33,11 +34,12 @@ export async function route() {
   view.innerHTML = '<div class="empty">Loading…</div>';
   try {
     const mod = await PAGES[page]();
+    if (page==='orders'||page==='dashboard'||page==='sales') setOrderLabels((await store.settings()).shop||{});
     if (seq !== renderSeq) return;
     await mod.render(view, parts.slice(1), Object.fromEntries(new URLSearchParams(query)));
     if (seq === renderSeq) view.focus({ preventScroll: true });
   } catch (e) {
-    if (seq !== renderSeq) return;
+    if (seq !== renderSeq || view.querySelector('.login')) return;
     view.innerHTML = `<div class="card"><h2>Something went wrong</h2><p class="muted">${esc(e.message)}</p><p><a href="#/dashboard">Back to dashboard</a></p></div>`;
     console.error(e);
   }

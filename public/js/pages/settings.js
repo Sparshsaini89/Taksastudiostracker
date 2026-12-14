@@ -1,16 +1,16 @@
 // Settings: business profile, defaults, rules, alerts, data (backup/restore/export/demo), audit log.
 import { GET, POST, PUT, esc, ts, store, invalidate, toast, showError, confirmDialog, formHtml, readForm, validateForm, simpleTable, pageHead, opts, download, resizeImage, modal, showFieldErrors, ApiError } from '../core.js';
 
-const TABS = [['business', 'Business'], ['defaults', 'Costing defaults'], ['rules', 'Inventory, sales & tax'], ['alerts', 'Alerts'], ['data', 'Backup & data'], ['audit', 'Audit log']];
+const TABS = [['shop','Orders & shipping'], ['business', 'Business'], ['defaults', 'Costing defaults'], ['rules', 'Inventory, sales & tax'], ['alerts', 'Alerts'], ['data', 'Backup & data'], ['audit', 'Audit log']];
 
 export async function render(el, parts) {
-  const tab = TABS.some(([k]) => k === parts[0]) ? parts[0] : 'business';
+  const tab = TABS.some(([k]) => k === parts[0]) ? parts[0] : 'shop';
   invalidate('settings');
   const s = await store.settings();
   el.innerHTML = `${pageHead('Settings', { sub: 'Defaults apply to new records only. Changing them never rewrites saved cost snapshots or past transactions.' })}
     <nav class="tabs">${TABS.map(([k, l]) => `<a href="#/settings/${k}" class="${tab === k ? 'active' : ''}">${l}</a>`).join('')}</nav><div data-body></div>`;
   const body = el.querySelector('[data-body]');
-  const tabs = { business, defaults, rules, alerts, data, audit };
+  const tabs = { shop, business, defaults, rules, alerts, data, audit };
   await tabs[tab](body, s);
 }
 
@@ -166,4 +166,14 @@ async function audit(body) {
   const rows = await GET('/api/audit');
   body.innerHTML = `<div class="card"><div class="card-head"><h2>Audit log</h2><span class="hint">Latest 500 changes · full log in Reports → Audit log</span></div>
     ${simpleTable([{ label: 'When', render: (a) => ts(a.ts) }, { label: 'Record', render: (a) => `${esc(a.entity.replace(/_/g, ' '))} ${a.entity_id ? `#${a.entity_id}` : ''}` }, { label: 'Action', render: (a) => esc(a.action) }, { label: 'Note', render: (a) => esc(a.note || '') }, { label: 'Changes', render: (a) => { const c = a.changes ? JSON.parse(a.changes) : null; return Array.isArray(c) ? c.slice(0, 4).map((x) => `<div class="small"><span class="muted">${esc(x.field)}:</span> <span class="diff-before">${esc(x.before ?? '—')}</span> → <span class="diff-after">${esc(x.after ?? '—')}</span></div>`).join('') + (c.length > 4 ? `<div class="muted small">+${c.length - 4} more</div>` : '') : ''; } }], rows, { cls: 'compact' })}</div>`;
+}
+
+function shop(body,s){
+  section(body,s,{title:'Orders & shipping',intro:'<p>Separate choices with commas. Shipping applies to new website requests.</p>',fields:[
+    {key:'shop.shipping',label:'Standard shipping',type:'money',min:0,required:true},
+    {key:'shop.freeOver',label:'Free shipping from',type:'money',min:0,required:true},
+    ...Object.entries({methods:'Payment methods',couriers:'Couriers',categories:'Product categories',colours:'Colours'}).map(([key,label])=>({key:'shop.'+key,label})),
+    {html:'<h3 class="wide">Order status labels</h3>'},
+    ...Object.entries({pending:'Pending',confirmed:'Confirmed',processing:'Preparing',shipped:'Dispatched',delivered:'Delivered',cancelled:'Cancelled',returned:'Returned'}).map(([key,label])=>({key:'shop.label_'+key,label,placeholder:label}))
+  ]});
 }

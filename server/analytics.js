@@ -13,7 +13,7 @@ export function createAnalytics(svc) {
   // Each order with its calculated totals. calc.date is the sale date for recognized orders
   // (Settings → recognition rule) and the order date otherwise; from/to filter on it.
   function orderCalcRows({ from, to, channelId } = {}) {
-    const w = ['o.voided = 0'], p = [];
+    const w = ['o.voided = 0','o.is_test=0'], p = [];
     if (channelId) { w.push('o.channel_id = ?'); p.push(channelId); }
     const orders = db.all(`SELECT o.*, c.name AS channel_name FROM orders o LEFT JOIN sales_channels c ON c.id = o.channel_id WHERE ${w.join(' AND ')} ORDER BY o.date`, ...p);
     return orders.map((o) => {
@@ -180,7 +180,7 @@ export function createAnalytics(svc) {
     return [...products, ...materials];
   }
   function home({ from, to } = {}) {
-    const orders = db.all('SELECT status FROM orders WHERE voided = 0');
+    const orders = db.all('SELECT status FROM orders WHERE is_test=0 AND voided = 0');
     const count = (list) => orders.filter((o) => list.includes(o.status)).length;
     const s = actualSummary({ from, to });
     const exp = expenseRows({ from, to }).filter((e) => e.portion > 0);
@@ -211,6 +211,7 @@ export function createAnalytics(svc) {
     const s = svc.getSettings().alerts;
     const out = [];
     const add = (type, severity, message, link) => out.push({ type, severity, message, link });
+    if (s.lowStock) for (const p of svc.finishedGoods()) if (!p.archived && p.min_stock>0 && p.available<=p.min_stock) add('low_stock','warning',p.name+' · '+p.available+' available','#/inventory');
     if (s.lowStock) for (const m of svc.listMaterials()) if (m.low_stock) add('low_stock', 'warning', `${m.name} is below minimum stock (${round(m.on_hand, 2)} ${m.unit} < ${m.min_stock} ${m.unit}).`, `#/inventory/material/${m.id}`);
     if (s.incompleteRecords) {
       for (const m of db.all('SELECT * FROM materials WHERE archived = 0 AND (current_cost IS NULL OR current_cost <= 0)')) add('missing_cost', 'warning', `${m.name} has no purchase cost — cost sheets using it are understated.`, `#/inventory/material/${m.id}`);

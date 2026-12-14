@@ -12,8 +12,11 @@ export async function render(el, parts, query) {
     const b = await GET(`/api/batches/${parts[0]}`);
     return b.status === 'draft' ? editor(el, b, query) : detail(el, b);
   }
+  const queue=await GET('/api/production-queue');
   const rows = await GET(`/api/batches${qs({ from: query.from, to: query.to, status: query.status })}`);
   el.innerHTML = `${pageHead('Production', { sub: 'Record what was actually printed. Completing a batch deducts materials and adds finished goods in one step.', actions: '<a class="btn btn-primary" href="#/production/new">+ New batch</a>' })}
+    <div class="card"><h3>To make · ${queue.reduce((sum,x)=>sum+x.needed,0)} units</h3>
+    ${queue.map(q=>`<div class="stock-row"><strong>${q.needed} × ${esc(q.name)} ${esc([q.colour,q.variant].filter(Boolean).join(' · '))}</strong><a href="#/orders/${q.oid}">${esc(q.order_no)} ${q.lead_days?' · '+q.lead_days+' days':''}</a><a class="btn" href="#/production/new?product=${q.product_id}&qty=${q.needed}">Record batch</a></div>`).join('')||'All confirmed orders have stock.'}</div>
     <div class="filters"><label class="field">From<input type="date" data-f="from" value="${esc(query.from || '')}"></label><label class="field">To<input type="date" data-f="to" value="${esc(query.to || '')}"></label>
     <label class="field">Status<select data-f="status"><option value="">All</option>${['draft', 'completed', 'voided'].map((s) => `<option ${query.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></label></div><div data-t></div>`;
   el.querySelectorAll('[data-f]').forEach((x) => x.addEventListener('change', () => { const v = (k) => el.querySelector(`[data-f=${k}]`).value; location.hash = `#/production${qs({ from: v('from'), to: v('to'), status: v('status') })}`; }));
@@ -43,7 +46,7 @@ async function editor(view, existing, query) {
     planned_hours: 0, actual_hours: 0, rate_per_kwh: defTariff?.rate_per_kwh ?? settings.defaults.electricityRatePerKwh, extra_kwh: 0,
     labour_hours: 0, labour_rate: settings.defaults.labourRatePerHour, post_hours: 0, post_rate: settings.defaults.labourRatePerHour, other_costs: 0,
     allocation_method: 'accepted_units', qc_notes: '',
-    items: [{ product_id: query.product ? Number(query.product) : '', units_started: 1, units_failed: 0, units_reworked: 0, units_accepted: 1, rework_cost: 0, alloc_weight: 0 }],
+    items: [{ product_id: query.product ? Number(query.product) : '', units_started: Math.max(1,parseInt(query.qty)||1), units_failed: 0, units_reworked: 0, units_accepted: Math.max(1,parseInt(query.qty)||1), rework_cost: 0, alloc_weight: 0 }],
     materials: [],
   };
   const num = (k, v, extra = '') => `<input type="number" step="any" data-k="${k}" value="${v ?? ''}" ${extra}>`;

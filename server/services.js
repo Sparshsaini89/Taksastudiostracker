@@ -21,6 +21,7 @@ const SHIPPED = ['shipped', 'delivered', 'returned'];
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export const DEFAULT_SETTINGS = {
+  shop: { shipping: 0, freeOver: 999, methods: 'UPI, Cash, Bank transfer, Card', couriers: '', categories: '', colours: '', labels: {} },
   business: { name: 'Taksa Studios', logo: null, currency: 'INR', massUnit: 'g', timeUnit: 'h' },
   defaults: {
     printerId: null, tariffId: null,
@@ -201,6 +202,9 @@ const MATERIAL_FIELDS = {
   min_stock: N('Minimum stock'), notes: T('Notes', { maxLength: 4000 }), colour_id: { type: 'int', label: 'Library colour' },
 };
 const PRODUCT_FIELDS = {
+  availability: E('Availability', ['ready','made','off'], {default:'ready'}),
+  mrp: {type:'num', label:'MRP', min:0}, lead_days: {type:'int',label:'Production days',min:0},
+  colours:T('Colours'), variants:T('Variants'), website_id:T('Website ID',{maxLength:64}),
   sku: T('SKU', { required: true, maxLength: 64 }), name: T('Name', { required: true }), category: T('Category'),
   description: T('Description', { maxLength: 8000 }), image: { type: 'text', label: 'Image', maxLength: 3_000_000 },
   status: E('Status', PRODUCT_STATUSES, { default: 'designing' }), created_date: D('Date created', { default: today }),
@@ -252,6 +256,9 @@ export function createServices(db) {
   function saveSettings(patch, note) {
     if (!isObj(patch)) throw bad('Settings must be an object.');
     const errors = [];
+    if (patch.shop) for (const key of ['shipping','freeOver']) {
+      if (key in patch.shop && (!Number.isFinite(patch.shop[key])||patch.shop[key]<0)) throw bad('Enter a non-negative shipping amount.');
+    }
     const d = patch.defaults || {};
     for (const k of ['electricityRatePerKwh', 'labourRatePerHour', 'markupPct', 'roundTo']) if (k in d && (!Number.isFinite(Number(d[k])) || Number(d[k]) < 0)) errors.push({ field: `defaults.${k}`, message: `${k} must be a non-negative number.` });
     if ('targetMarginPct' in d && !(Number(d.targetMarginPct) >= 0 && Number(d.targetMarginPct) < 100)) errors.push({ field: 'defaults.targetMarginPct', message: 'Target margin must be between 0 and 99.99%.' });
@@ -768,18 +775,34 @@ export function createServices(db) {
     return out;
   }
   // Units held for confirmed / processing orders that have not shipped yet.
-  function reservedMap(exceptOrderId = 0) {
-    const rows = db.all(`SELECT i.product_id, SUM(i.qty) AS qty FROM order_items i JOIN orders o ON o.id = i.order_id
-      WHERE o.voided = 0 AND o.cancelled = 0 AND o.stock_deducted = 0 AND o.status IN ('confirmed', 'processing') AND o.id <> ? GROUP BY i.product_id`, exceptOrderId);
-    return new Map(rows.map((r) => [r.product_id, r.qty]));
+  // Allocate each physical unit once, oldest confirmed order first.
+  function allocations(stock=finishedStockMap()) {
+    const held=new Map(), queue=[], claims=[];
+    const lines=db.all(`SELECT o.id AS oid,o.order_no,i.product_id,i.qty,i.colour,i.variant,p.name,p.lead_days
+      FROM orders o JOIN order_items i ON o.id=i.order_id JOIN products p ON p.id=i.product_id
+      WHERE o.voided=0 AND o.cancelled=0 AND o.stock_deducted=0 AND o.is_test=0
+      AND o.status IN ('confirmed','processing') ORDER BY COALESCE(o.hold_seq,o.id),o.id,i.id`);
+    for (const line of lines) {
+      const id=line.product_id, used=held.get(id)||0;
+      const taken=Math.min(line.qty,Math.max(0,(stock.get(id)?.onHand||0)-used));
+      held.set(id,used+taken);
+      claims.push({...line,taken});
+      if (taken<line.qty) queue.push({...line,needed:line.qty-taken});
+    }
+    return {held,queue,claims};
+  }
+  function reservedMap(exceptOrderId=0) {
+    const {held,claims}=allocations();
+    for (const c of claims) if (c.oid===exceptOrderId) held.set(c.product_id,held.get(c.product_id)-c.taken);
+    return held;
   }
   function demand(items) {
     const totals = new Map();
     for (const it of items) totals.set(it.product_id, (totals.get(it.product_id) || 0) + it.qty);
     return totals;
   }
-  function shortage(items, orderId) {
-    const stock = finishedStockMap(), held = reservedMap(orderId);
+  function shortage(items, orderId, held=reservedMap(orderId)) {
+    const stock = finishedStockMap();
     for (const [id, qty] of demand(items)) {
       const free = (stock.get(id)?.onHand || 0) - (held.get(id) || 0);
       if (free < qty) return new HttpError(409, `${db.get('SELECT name FROM products WHERE id = ?', id).name}: ${qty} needed, ${Math.max(0, free)} available. Record production first.`);
@@ -860,7 +883,7 @@ export function createServices(db) {
     if (status) { w.push('p.status = ?'); p.push(status); }
     if (category) { w.push('p.category = ?'); p.push(category); }
     if (q) { w.push('(p.sku LIKE ? OR p.name LIKE ? OR p.category LIKE ? OR p.description LIKE ?)'); p.push(...Array(4).fill(`%${q}%`)); }
-    const rows = db.all(`SELECT p.id, p.sku, p.name, p.category, p.status, p.created_date, p.archived, p.is_demo, p.target_margin_pct, p.updated_at, p.selling_price, p.min_stock,
+    const rows = db.all(`SELECT p.id, p.sku, p.name, p.category, p.status, p.created_date, p.archived, p.is_demo, p.target_margin_pct, p.updated_at, p.selling_price, p.min_stock, p.availability, p.lead_days, p.colours, p.variants, p.website_id, p.mrp,
       (SELECT COUNT(*) FROM product_images pi WHERE pi.product_id = p.id) AS extra_images,
       r.version AS revision, (SELECT COUNT(*) FROM cost_sheets c WHERE c.product_id = p.id) AS sheet_count,
       CASE WHEN p.image IS NOT NULL AND p.image <> '' THEN 1 ELSE 0 END AS has_image
@@ -917,6 +940,7 @@ export function createServices(db) {
   function createProduct(input, { demo = false, sheet = null, revision = {} } = {}) {
     const row = coerceRow(PRODUCT_FIELDS, input);
     if (db.get('SELECT id FROM products WHERE sku = ?', row.sku)) throw new HttpError(409, `SKU "${row.sku}" is already used by another product.`, { errors: [{ field: 'sku', message: 'SKU must be unique.' }] });
+    checkWebsiteId(row);
     if (row.status === 'archived') row.archived = 1;
     return db.tx(() => {
       const id = db.insert('products', { ...row, is_demo: demo ? 1 : 0, created_at: now(), updated_at: now() });
@@ -927,10 +951,14 @@ export function createServices(db) {
       return getProduct(id);
     });
   }
+  function checkWebsiteId(row,id=0) {
+    if (row.website_id && (!/^[a-z0-9_-]+$/i.test(row.website_id) || db.get('SELECT id FROM products WHERE id<>? AND website_id=? COLLATE NOCASE',id,row.website_id))) throw bad('Use a unique website product ID.');
+  }
   function updateProduct(id, input) {
     const prev = db.get('SELECT * FROM products WHERE id = ?', id);
     if (!prev) throw notFound('Product');
     const row = coerceRow(PRODUCT_FIELDS, input, { partial: true });
+    checkWebsiteId(row,id);
     if (row.sku && row.sku !== prev.sku && db.get('SELECT id FROM products WHERE sku = ? AND id <> ?', row.sku, id)) throw new HttpError(409, `SKU "${row.sku}" is already used.`, { errors: [{ field: 'sku', message: 'SKU must be unique.' }] });
     if (row.status) row.archived = row.status === 'archived' ? 1 : 0;
     return db.tx(() => {
@@ -958,7 +986,7 @@ export function createServices(db) {
     let newSku = sku || `${p.sku}-COPY`;
     for (let i = 2; !sku && db.get('SELECT id FROM products WHERE sku = ?', newSku); i++) newSku = `${p.sku}-COPY${i}`;
     const rev = db.get('SELECT * FROM product_revisions WHERE id = ?', p.current_revision_id);
-    return createProduct({ sku: newSku, name: name || `${p.name} (copy)`, category: p.category, description: p.description, image: p.image, status: 'designing', created_date: today(), target_margin_pct: p.target_margin_pct, design_version: rev?.version || 'v1' },
+    return createProduct({ sku: newSku, name: name || `${p.name} (copy)`, mrp:p.mrp, colours:p.colours, variants:p.variants, lead_days:p.lead_days, selling_price:p.selling_price, min_stock:p.min_stock, category: p.category, description: p.description, image: p.image, status: 'designing', created_date: today(), target_margin_pct: p.target_margin_pct, design_version: rev?.version || 'v1' },
       { sheet: cur?.sheet || defaultSheet(), revision: { print_settings: rev?.print_settings, notes: `Duplicated from ${p.sku}` } });
   }
   function deleteProduct(id, confirmSku) {
@@ -1178,7 +1206,7 @@ export function createServices(db) {
   // ---------------- finished goods
   function finishedGoods() {
     const fg = finishedStockMap(), res = reservedMap();
-    return db.all("SELECT id, sku, name, category, status, archived, min_stock, updated_at, CASE WHEN image IS NOT NULL AND image <> '' THEN 1 ELSE 0 END AS has_image FROM products ORDER BY name COLLATE NOCASE").map((p) => {
+    return db.all("SELECT id, sku, name, category, status, archived, min_stock, availability, lead_days, website_id, updated_at, CASE WHEN image IS NOT NULL AND image <> '' THEN 1 ELSE 0 END AS has_image FROM products ORDER BY name COLLATE NOCASE").map((p) => {
       const s = fg.get(p.id) || { onHand: 0, value: 0, avgCost: 0 };
       const reserved = res.get(p.id) ?? 0;
       return { ...p, on_hand: s.onHand, value: s.value, avg_cost: s.avgCost, reserved, available: s.onHand - reserved, stock_status: stockStatus(s.onHand - reserved, p.min_stock) };
@@ -1189,14 +1217,16 @@ export function createServices(db) {
       LEFT JOIN orders o ON o.id = t.order_id LEFT JOIN production_batches b ON b.id = t.batch_id
       ${productId ? 'WHERE t.product_id = ?' : ''} ORDER BY t.date DESC, t.id DESC LIMIT 1000`, ...(productId ? [productId] : []));
   }
-  function adjustFinished({ product_id, qty, unit_cost, date, notes }) {
+  function adjustFinished({ product_id, qty, unit_cost, date, notes, expected_count }) {
     const p = db.get('SELECT * FROM products WHERE id = ?', product_id);
     if (!p) throw bad('Choose a product.');
     const q = Number(qty);
+    if (unit_cost != null && (!Number.isFinite(Number(unit_cost)) || Number(unit_cost)<0)) throw bad('Enter a non-negative cost.');
     if (!Number.isInteger(q) || q === 0) throw bad('Quantity must be a non-zero whole number.', [{ field: 'qty', message: 'Whole number, not zero.' }]);
     if (!notes) throw bad('Explain the stock adjustment.', [{ field: 'notes', message: 'A note is required.' }]);
     return db.tx(() => {
       const s = finishedStockMap().get(p.id) || { onHand: 0, avgCost: 0 };
+      if (expected_count != null && Number(expected_count)!==s.onHand) throw new HttpError(409,'Stock changed. Refresh and count again.');
       if (q < 0 && s.onHand + q < (reservedMap().get(p.id) || 0)) throw new HttpError(409, 'Insufficient unreserved stock.');
       let uc = q > 0 ? (unit_cost !== undefined && unit_cost !== '' && unit_cost !== null ? num(unit_cost) : (s.avgCost || currentSheet(p.id)?.result.totals.directPerUnit || 0)) : null;
       const id = db.insert('finished_txns', { product_id: p.id, date: date || today(), type: 'adjustment', qty: q, unit_cost: uc, total_cost: uc !== null ? money(uc * q) : null, notes, created_at: now() });
@@ -1206,8 +1236,23 @@ export function createServices(db) {
     });
   }
 
+  function undoAdjustment(id) {
+    return db.tx(()=>{
+      const t=db.get("SELECT * FROM finished_txns WHERE id=? AND type='adjustment' AND voided=0",id);
+      if (!t) throw bad('This adjustment cannot be undone.');
+      if (db.get('SELECT 1 FROM finished_txns WHERE product_id=? AND voided=0 AND (id>? OR date>?)',t.product_id,id,t.date))
+        throw bad('Later movements exist. Enter a count correction instead.');
+      const held=reservedMap().get(t.product_id)||0;
+      db.update('finished_txns',id,{voided:1});
+      if ((finishedStockMap().get(t.product_id)?.onHand||0)<held) throw bad('This stock is reserved.');
+      audit('finished_txns',id,'void',null,'Undid manual stock adjustment');
+      return {ok:true};
+    });
+  }
   // ---------------- orders
   const ORDER_FIELDS = {
+    phone:T('Phone'), address:T('Address'), pincode:T('Pincode'), courier:T('Courier'), tracking:T('Tracking ID'),
+    instructions:T('Customer instructions',{maxLength:8000}), payment_method:T('Payment method'), is_test:B('Test order'),
     order_no: T('Order number', { required: true, maxLength: 64 }), date: D('Order date', { required: true }), customer_ref: T('Customer reference'),
     channel_id: { type: 'int', label: 'Sales channel' }, order_type: E('Order type', ['retail', 'wholesale', 'custom', 'bulk'], { default: 'retail' }),
     prices_include_tax: B('Prices include tax', { default: 1 }), order_discount: N('Order discount', { money: true }), shipping_charged: N('Shipping charged to customer', { money: true }),
@@ -1274,7 +1319,7 @@ export function createServices(db) {
   // Sales are the orders that meet the recognition rule. They are read from the orders
   // themselves, so one order can never produce two sales however often its status changes.
   function listSales({ from, to, productId, paymentStatus, channelId, q } = {}) {
-    const w = ['o.voided = 0', 'o.cancelled = 0'], p = [];
+    const w = ['o.voided = 0', 'o.cancelled = 0', 'o.is_test=0'], p = [];
     if (channelId) { w.push('o.channel_id = ?'); p.push(channelId); }
     if (paymentStatus) { w.push('o.payment_status = ?'); p.push(paymentStatus); }
     if (productId) { w.push('o.id IN (SELECT order_id FROM order_items WHERE product_id = ?)'); p.push(productId); }
@@ -1290,8 +1335,8 @@ export function createServices(db) {
     if (rule === 'dispatched') return o.dispatch_status === 'dispatched' || ['delivered', 'returned'].includes(o.delivery_status);
     return ['delivered', 'returned'].includes(o.delivery_status);
   }
-  function listOrders({ from, to, channelId, status, q } = {}) {
-    const w = ['1=1'], p = [];
+  function listOrders({ from, to, channelId, status, q, tests=false } = {}) {
+    const w = [tests ? 'o.is_test=1' : 'o.is_test=0'], p = [];
     if (from) { w.push('o.date >= ?'); p.push(from); }
     if (to) { w.push('o.date <= ?'); p.push(to); }
     if (channelId) { w.push('o.channel_id = ?'); p.push(channelId); }
@@ -1318,16 +1363,22 @@ export function createServices(db) {
       const prev = id ? db.get('SELECT * FROM orders WHERE id = ?', id) : null;
       if (id && !prev) throw notFound('Order');
       if (prev?.voided) throw bad('This order is voided.');
+      if (prev && input.expected_status && input.expected_status !== prev.status) throw new HttpError(409,'Order changed. Refresh before continuing.');
       const code = row.order_no ?? prev?.order_no;
       if (db.get('SELECT id FROM orders WHERE order_no = ? AND id <> ?', code, id || 0)) throw new HttpError(409, `Order number "${code}" already exists.`, { errors: [{ field: 'order_no', message: 'Duplicate order number.' }] });
       if (row.channel_id && !db.get('SELECT id FROM sales_channels WHERE id = ?', row.channel_id)) throw bad('Unknown sales channel.');
       applyStatus(row, prev);
+      if (RESERVING.includes(row.status) && !RESERVING.includes(prev?.status))
+        row.hold_seq=db.get('SELECT COALESCE(MAX(MAX(id,COALESCE(hold_seq,0))),0)+1 AS seq FROM orders').seq;
       const merged = { ...(prev || {}), ...row };
       if (prev?.cancelled && !merged.cancelled) throw bad('Create a new order instead of reopening a cancellation.');
       if (prev && shipped(prev) && merged.order_discount !== prev.order_discount) throw bad('Order discount is locked after dispatch.');
       if (prev?.stock_deducted && merged.shipped_date !== prev.shipped_date) throw bad('Shipment date is locked after stock leaves.');
       if (prev?.order_no.startsWith('WEB-') && code !== prev.order_no) throw bad('Website reference is permanent.');
+      if (merged.is_test && (merged.status !== 'pending' || prev?.stock_deducted || merged.payment_status && merged.payment_status !== 'unpaid')) throw bad('Test orders must remain pending and unpaid.');
       if (merged.cancelled && !merged.cancel_reason) throw bad('Give a cancellation reason.', [{ field: 'cancel_reason', message: 'Required when cancelling.' }]);
+      // Preserve the shipping order's allocation until its stock issue posts.
+      const priorHolds=(shipped(merged)||RESERVING.includes(merged.status)) && !prev?.stock_deducted ? reservedMap(id||0) : null;
       let oid = id;
       if (id) db.update('orders', id, { ...row, updated_at: now() });
       else oid = db.insert('orders', { ...row, is_demo: demo ? 1 : 0, created_at: now(), updated_at: now() });
@@ -1341,7 +1392,7 @@ export function createServices(db) {
           input.items.forEach((it, i) => {
             const pi = prevItems[i];
             if (!pi) return;
-            if (Number(it.product_id) !== pi.product_id || Number(it.qty) !== pi.qty || money(num(it.unit_price)) !== pi.unit_price || money(num(it.discount ?? pi.discount)) !== pi.discount) errs.push({ field: `items.${i}`, message: `Line ${i + 1}: product, quantity, price and discount are locked after dispatch.` });
+            if (String(it.colour ?? pi.colour ?? '') !== (pi.colour || '') || String(it.variant ?? pi.variant ?? '') !== (pi.variant || '') || Number(it.product_id) !== pi.product_id || Number(it.qty) !== pi.qty || money(num(it.unit_price)) !== pi.unit_price || money(num(it.discount ?? pi.discount)) !== pi.discount) errs.push({ field: `items.${i}`, message: `Line ${i + 1}: product, quantity, price and discount are locked after dispatch.` });
             const rq = Number(it.returned_qty || 0);
             if (!Number.isInteger(rq) || rq < 0 || rq > pi.qty) errs.push({ field: `items.${i}.returned_qty`, message: `Line ${i + 1}: returned quantity must be 0–${pi.qty}.` });
             if (rq < pi.returned_qty) errs.push({ field: `items.${i}.returned_qty`, message: `Line ${i + 1}: returned quantity cannot decrease.` });
@@ -1374,6 +1425,7 @@ export function createServices(db) {
             db.insert('order_items', {
               order_id: oid, product_id: p.id, revision_id: keep?.revision_id ?? p.current_revision_id, cost_sheet_id: keep?.cost_sheet_id ?? sheet?.id ?? null,
               qty: Number(it.qty), unit_price: money(num(it.unit_price)), discount: money(num(it.discount)), ...cost,
+              colour:String(it.colour || '').trim().slice(0,120), variant:String(it.variant || '').trim().slice(0,120),
               returned_qty: 0, restocked: 0,
             });
           });
@@ -1384,11 +1436,12 @@ export function createServices(db) {
       const o = db.get('SELECT * FROM orders WHERE id = ?', oid);
       const items = db.all('SELECT * FROM order_items WHERE order_id = ?', oid);
       const warnings = [];
+      if (RESERVING.includes(o.status) && allocations().queue.some(q=>q.oid===oid)) warnings.push('Missing units are in the production queue.');
       if ((shipped(o) || RESERVING.includes(o.status)) && db.get("SELECT 1 FROM order_items i JOIN products p ON p.id=i.product_id WHERE i.order_id=? AND p.sku='WEB-UNMAPPED'", oid)) {
         throw bad('Select a stocked product for each website request line before confirming.');
       }
       if (shipped(o) && !o.stock_deducted) {
-        const issue = shortage(items, oid);
+        const issue = shortage(items, oid, priorHolds||reservedMap(oid));
         if (issue && !(prev && shipped(prev))) throw issue;
         if (!issue) {
           for (const it of items) {
@@ -1421,7 +1474,9 @@ export function createServices(db) {
         throw bad('Record which items came back before marking the order as returned.', [{ field: 'status', message: 'Enter the returned quantity on at least one line.' }]);
       }
       if (RESERVING.includes(o.status) && !o.stock_deducted) {
-        const issue = shortage(items, oid);
+        const modes = new Map(db.all('SELECT id,availability FROM products').map(p=>[p.id,p.availability]));
+        if (items.some(i=>modes.get(i.product_id)==='off') && !RESERVING.includes(prev?.status)) throw bad('This product is unavailable.');
+        const issue = shortage(items.filter(i=>modes.get(i.product_id)!=='made'), oid, priorHolds||reservedMap(oid));
         if (issue) throw issue;
       }
       const next = db.get('SELECT * FROM orders WHERE id = ?', oid);
@@ -1529,7 +1584,7 @@ export function createServices(db) {
     defaultSheet, refreshSheet, saveSheet, restoreSheet, liveCosting, currentSheet, getSheet, compareSheets, priceSheet, channelToCalc,
     listProducts, getProduct, createProduct, updateProduct, archiveProduct, duplicateProduct, deleteProduct, createRevision, compareRevisions,
     listBatches, batchDetail, previewBatch, saveBatch, completeBatch, voidBatch,
-    finishedGoods, finishedStockMap, finishedTxns, adjustFinished, reservedMap,
+    finishedGoods, finishedStockMap, finishedTxns, adjustFinished, undoAdjustment, reservedMap, allocations,
     addProductImage, deleteProductImage, setMainImage, imageData, expenseReceipt,
     listOrders, orderDetail, saveOrder, voidOrder, orderToCalc, isRecognizedRow, listSales, saleDate,
     runScenario, saveScenario, listScenarios, applyScenarioAsVersion,

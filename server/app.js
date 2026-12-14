@@ -93,6 +93,12 @@ export function createApp({ dataDir, dbFile, password = null, trustProxy = false
   route('POST', '/api/inventory/txns/:id/void', ({ params, body }) => svc.voidInventoryTxn(id(params), body.reason));
   route('GET', '/api/filament', () => svc.filamentOverview());
   route('POST', '/api/filament/purchases', ({ body }) => svc.recordFilamentPurchase(body));
+  route('GET','/api/production-queue',()=>svc.allocations().queue);
+  route('POST','/api/finished/:id/undo',({params})=>svc.undoAdjustment(id(params)));
+  route('GET','/api/stock.xlsx',()=>{
+    const columns=['sku','name','availability','on_hand','reserved','available','min_stock','stock_status','value'].map(key=>({key,label:key.replaceAll('_',' ')}));
+    return file(toXlsx([{name:'Stock',columns,rows:svc.finishedGoods()}]),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',`stock-${today()}.xlsx`);
+  });
   route('GET', '/api/finished', () => svc.finishedGoods());
   route('GET', '/api/finished/txns', ({ query }) => svc.finishedTxns({ productId: query.product_id ? Number(query.product_id) : null }));
   route('POST', '/api/finished/adjust', ({ body }) => svc.adjustFinished(body));
@@ -108,7 +114,7 @@ export function createApp({ dataDir, dbFile, password = null, trustProxy = false
   route('GET', '/api/printers/stats', ({ query }) => svc.printerStats(query.from, query.to));
 
   // ---------------- orders
-  route('GET', '/api/orders', ({ query }) => svc.listOrders({ from: query.from, to: query.to, channelId: query.channel_id, status: query.status, q: query.q }));
+  route('GET', '/api/orders', ({ query }) => svc.listOrders({ tests:query.tests==='1', from: query.from, to: query.to, channelId: query.channel_id, status: query.status, q: query.q }));
   route('POST', '/api/orders', ({ body }) => svc.saveOrder(body));
   route('GET', '/api/orders/:id', ({ params }) => svc.orderDetail(id(params)));
   route('PUT', '/api/orders/:id', ({ params, body }) => svc.saveOrder(body, id(params)));
@@ -212,7 +218,7 @@ export function createApp({ dataDir, dbFile, password = null, trustProxy = false
       if (path === '/healthz') return send(res, 200, { ok: true });
       if (path === '/api/website' && req.method === 'POST') {
         const receipt = acceptWebsite(db, svc, await readBody(req, 65536), signingKey);
-        if (receipt.connected) return send(res, 200, receipt);
+        if (receipt.connected || receipt.catalogue) return send(res, 200, receipt);
         onWrite?.();
         if (persistWebsite && !(await persistWebsite())) throw new HttpError(503, 'Retry this request.');
         return send(res, 200, receipt);

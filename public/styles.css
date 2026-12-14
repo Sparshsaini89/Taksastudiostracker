@@ -486,3 +486,28 @@ tr.compact-row td { padding-top: 6px; padding-bottom: 6px; }
   .navpill a { padding: 8px 12px; }
   .appbar { gap: 12px; }
 }
+
+/* Daily stock and order controls */
+.daily-tools,.stepper,.line-options {display:flex;gap:8px;align-items:center}
+.daily-tools {margin:14px 0;flex-wrap:wrap}
+.daily-tools input {flex:1;min-width:150px}
+.daily-tools select {width:auto}
+.stock-row {display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;gap:16px;align-items:center;padding:15px 0;overflow-wrap:anywhere}
+.stock-row + .stock-row {border-top:1px solid var(--line)}
+.stock-row small {display:block;color:var(--muted);margin-top:3px}
+.stepper button {min-width:42px;min-height:42px;padding:8px 12px}
+.stepper button:first-child,.stepper button:last-child {font-size:20px}
+.line-options {margin:5px 0}
+.line-options input {width:48%;min-width:0}
+.view h1,.view .mono {overflow-wrap:anywhere}
+.view summary {cursor:pointer}
+.quick-actions .btn-primary {background:var(--ink-2);color:var(--bg)}
+@media(max-width:760px){
+ .stock-row {grid-template-columns:minmax(0,1fr) auto;gap:10px}
+ .stock-row>:last-child {grid-column:1/-1}
+ .stepper button:nth-child(2){flex:1}
+ .appnav .navtools {width:auto}
+ .appnav .navpill a {flex:1;text-align:center}
+ .more-nav-menu {min-width:min(280px,90vw);max-height:65vh;overflow:auto}
+ .daily-tools input {width:100%}
+}

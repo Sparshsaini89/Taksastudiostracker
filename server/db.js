@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 // Tables in dependency order (parents first). Used by backup/restore and demo removal.
 export const TABLES = [
@@ -28,8 +28,9 @@ function clean(v) {
 // Columns added after version 1. Additive only: older code ignores them, so the change is
 // reversible by restoring the pre-migration copy (or simply running the older version).
 const ADDED_COLUMNS = {
-  products: ['selling_price REAL', 'min_stock INTEGER NOT NULL DEFAULT 0'],
-  orders: ['customer_contact TEXT', "status TEXT NOT NULL DEFAULT 'pending'", 'shipped_date TEXT', 'delivered_date TEXT', 'paid_date TEXT'],
+  order_items: ['colour TEXT', 'variant TEXT'],
+  products: ['mrp REAL', 'colours TEXT', 'variants TEXT', 'lead_days INTEGER', "availability TEXT NOT NULL DEFAULT 'ready'", 'website_id TEXT', 'selling_price REAL', 'min_stock INTEGER NOT NULL DEFAULT 0'],
+  orders: ['hold_seq INTEGER', 'phone TEXT', 'address TEXT', 'pincode TEXT', 'courier TEXT', 'tracking TEXT', 'instructions TEXT', 'payment_method TEXT', 'is_test INTEGER NOT NULL DEFAULT 0', 'customer_contact TEXT', "status TEXT NOT NULL DEFAULT 'pending'", 'shipped_date TEXT', 'delivered_date TEXT', 'paid_date TEXT'],
   expenses: ['title TEXT', 'payment_method TEXT', 'receipt TEXT', 'receipt_name TEXT'],
   materials: ['colour_id INTEGER REFERENCES filament_colours(id) ON DELETE SET NULL'],
 };
@@ -65,6 +66,13 @@ function migrate(db, file, ver) {
     for (const [table, cols] of Object.entries(ADDED_COLUMNS)) {
       const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
       for (const def of cols) if (!have.has(def.split(' ')[0])) db.exec(`ALTER TABLE ${table} ADD COLUMN ${def}`);
+    }
+    if (ver < 3) {
+      // Existing storefront listings were sold as made to order.
+      for (const [key,sku] of Object.entries({'fern-lamp':'FERN-LAMP-4IA','retro-lamp':'RETRO-LAMP-BRT',arc:'STAR-LAMP-IRG','flute-lamp':'FLUTE-LAMP-WQH',calendar:'PERPETUAL-CALENDER-FKY','moon-lamp':'moon-lamp','ram-lalla':'ram-lalla',cassette:'cassette',tripod:'tripod'})) {
+        db.prepare("UPDATE products SET website_id=?,availability='made' WHERE sku=? AND is_demo=0 AND website_id IS NULL").run(key,sku);
+      }
+      db.exec("UPDATE orders SET is_test=1 WHERE order_no='WEB-5c0d3c7f0699fccb8f615f7609d6e0c5' AND status='pending' AND payment_status='unpaid' AND notes LIKE '%QA-1512-FERN%'");
     }
     if (ver < 2) for (const sql of V1_TO_V2_SQL) db.exec(sql);
     db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
