@@ -773,6 +773,25 @@ export function createServices(db) {
       WHERE o.voided = 0 AND o.cancelled = 0 AND o.stock_deducted = 0 AND o.status IN ('confirmed', 'processing') AND o.id <> ? GROUP BY i.product_id`, exceptOrderId);
     return new Map(rows.map((r) => [r.product_id, r.qty]));
   }
+  function demand(items) {
+    const totals = new Map();
+    for (const it of items) totals.set(it.product_id, (totals.get(it.product_id) || 0) + it.qty);
+    return totals;
+  }
+  function shortage(items, orderId) {
+    const stock = finishedStockMap(), held = reservedMap(orderId);
+    for (const [id, qty] of demand(items)) {
+      const free = (stock.get(id)?.onHand || 0) - (held.get(id) || 0);
+      if (free < qty) return new HttpError(409, `${db.get('SELECT name FROM products WHERE id = ?', id).name}: ${qty} needed, ${Math.max(0, free)} available. Record production first.`);
+    }
+  }
+  // Old versions allowed dispatch without recording a stock issue.
+  function reconcileDispatches() {
+    for (const o of db.all("SELECT id FROM orders WHERE voided=0 AND cancelled=0 AND stock_deducted=0 AND status IN ('shipped','delivered','returned') ORDER BY shipped_date,id")) {
+      const lines = db.all('SELECT * FROM order_items WHERE order_id=?', o.id);
+      if (lines.length && !shortage(lines, o.id)) saveOrder({}, o.id);
+    }
+  }
   function stockStatus(available, minStock) {
     if (available <= 0) return 'out';
     if (minStock > 0 && available <= minStock) return 'low';
@@ -1131,6 +1150,7 @@ export function createServices(db) {
         status: 'completed', completed_at: now(), result: JSON.stringify(result), total_cost: result.totalCost, updated_at: now(),
         printer_snapshot: printer ? JSON.stringify({ name: printer.name, purchase_price: printer.purchase_price, residual_value: printer.residual_value, useful_hours: printer.useful_hours, maintenance_per_hour: printer.maintenance_per_hour, power_watts: printer.power_watts }) : null,
       });
+      reconcileDispatches();
       audit('production_batches', id, 'complete', [{ field: 'total_cost', before: null, after: result.totalCost }], `Accepted ${result.units.accepted} of ${result.units.started} units`);
       return { ...batchDetail(id), warnings: result.issues.filter((i) => i.level === 'warning') };
     });
@@ -1146,7 +1166,7 @@ export function createServices(db) {
         db.run("UPDATE finished_txns SET voided = 1 WHERE batch_id = ? AND type = 'production'", id);
         const fg = finishedStockMap();
         for (const it of db.all('SELECT DISTINCT product_id FROM batch_items WHERE batch_id = ?', id)) {
-          if ((fg.get(it.product_id)?.onHand ?? 0) < 0) throw new HttpError(409, 'Units from this batch have already been sold. Record a stock adjustment instead of voiding.');
+          if ((fg.get(it.product_id)?.onHand ?? 0) < (reservedMap().get(it.product_id) || 0)) throw new HttpError(409, 'Units from this batch have already been sold or reserved. Record a stock adjustment instead of voiding.');
         }
       }
       db.update('production_batches', id, { status: 'voided', void_reason: reason, updated_at: now() });
@@ -1177,9 +1197,10 @@ export function createServices(db) {
     if (!notes) throw bad('Explain the stock adjustment.', [{ field: 'notes', message: 'A note is required.' }]);
     return db.tx(() => {
       const s = finishedStockMap().get(p.id) || { onHand: 0, avgCost: 0 };
-      if (s.onHand + q < 0) throw new HttpError(409, `Only ${s.onHand} units in stock.`);
+      if (q < 0 && s.onHand + q < (reservedMap().get(p.id) || 0)) throw new HttpError(409, 'Insufficient unreserved stock.');
       let uc = q > 0 ? (unit_cost !== undefined && unit_cost !== '' && unit_cost !== null ? num(unit_cost) : (s.avgCost || currentSheet(p.id)?.result.totals.directPerUnit || 0)) : null;
       const id = db.insert('finished_txns', { product_id: p.id, date: date || today(), type: 'adjustment', qty: q, unit_cost: uc, total_cost: uc !== null ? money(uc * q) : null, notes, created_at: now() });
+      if (q > 0) reconcileDispatches();
       audit('finished_txns', id, 'create', [{ field: 'qty', before: null, after: q }], notes);
       return finishedGoods();
     });
@@ -1217,7 +1238,7 @@ export function createServices(db) {
       row.status = statusFromFields({ ...(prev || {}), ...row });
     }
     const m = { ...(prev || {}), ...row };
-    if (prev?.stock_deducted && !prev.cancelled && ['pending', 'confirmed', 'processing'].includes(m.status)) {
+    if (prev && (shipped(prev) || prev.stock_deducted) && !prev.cancelled && ['pending', 'confirmed', 'processing'].includes(m.status)) {
       throw bad('This order has already shipped and its stock has left. Cancel it or record a return instead of moving it back.', [{ field: 'status', message: 'Already shipped.' }]);
     }
     // A new order entered as already shipped / delivered / paid (e.g. a direct sale) uses its order date.
@@ -1302,6 +1323,10 @@ export function createServices(db) {
       if (row.channel_id && !db.get('SELECT id FROM sales_channels WHERE id = ?', row.channel_id)) throw bad('Unknown sales channel.');
       applyStatus(row, prev);
       const merged = { ...(prev || {}), ...row };
+      if (prev?.cancelled && !merged.cancelled) throw bad('Create a new order instead of reopening a cancellation.');
+      if (prev && shipped(prev) && merged.order_discount !== prev.order_discount) throw bad('Order discount is locked after dispatch.');
+      if (prev?.stock_deducted && merged.shipped_date !== prev.shipped_date) throw bad('Shipment date is locked after stock leaves.');
+      if (prev?.order_no.startsWith('WEB-') && code !== prev.order_no) throw bad('Website reference is permanent.');
       if (merged.cancelled && !merged.cancel_reason) throw bad('Give a cancellation reason.', [{ field: 'cancel_reason', message: 'Required when cancelling.' }]);
       let oid = id;
       if (id) db.update('orders', id, { ...row, updated_at: now() });
@@ -1309,14 +1334,14 @@ export function createServices(db) {
       // items
       const prevItems = id ? db.all('SELECT * FROM order_items WHERE order_id = ? ORDER BY id', id) : [];
       if (input.items) {
-        if (prev?.stock_deducted) {
+        if (prev && shipped(prev)) {
           // only returns may change once stock has left
           const errs = [];
           if (input.items.length !== prevItems.length) errs.push({ field: 'items', message: 'Items cannot be added or removed after dispatch. Record a return instead.' });
           input.items.forEach((it, i) => {
             const pi = prevItems[i];
             if (!pi) return;
-            if (Number(it.product_id) !== pi.product_id || Number(it.qty) !== pi.qty || money(num(it.unit_price)) !== pi.unit_price) errs.push({ field: `items.${i}`, message: `Line ${i + 1}: product, quantity and price are locked after dispatch.` });
+            if (Number(it.product_id) !== pi.product_id || Number(it.qty) !== pi.qty || money(num(it.unit_price)) !== pi.unit_price || money(num(it.discount ?? pi.discount)) !== pi.discount) errs.push({ field: `items.${i}`, message: `Line ${i + 1}: product, quantity, price and discount are locked after dispatch.` });
             const rq = Number(it.returned_qty || 0);
             if (!Number.isInteger(rq) || rq < 0 || rq > pi.qty) errs.push({ field: `items.${i}.returned_qty`, message: `Line ${i + 1}: returned quantity must be 0–${pi.qty}.` });
             if (rq < pi.returned_qty) errs.push({ field: `items.${i}.returned_qty`, message: `Line ${i + 1}: returned quantity cannot decrease.` });
@@ -1327,7 +1352,7 @@ export function createServices(db) {
             const rq = Number(it.returned_qty || 0), restock = it.restocked ? 1 : 0;
             if (pi.restocked && !restock && pi.returned_qty > 0) throw bad('Restocked returns cannot be un-restocked.');
             const newlyRestocked = restock ? rq - (pi.restocked ? pi.returned_qty : 0) : 0;
-            if (newlyRestocked > 0) db.insert('finished_txns', { product_id: pi.product_id, date: merged.refund_date || today(), type: 'return', qty: newlyRestocked, unit_cost: pi.unit_cost, total_cost: money(pi.unit_cost * newlyRestocked), order_id: oid, notes: `Return on ${code}`, is_demo: merged.is_demo || 0, created_at: now() });
+            if (prev.stock_deducted && newlyRestocked > 0) db.insert('finished_txns', { product_id: pi.product_id, date: merged.refund_date || today(), type: 'return', qty: newlyRestocked, unit_cost: pi.unit_cost, total_cost: money(pi.unit_cost * newlyRestocked), order_id: oid, notes: `Return on ${code}`, is_demo: merged.is_demo || 0, created_at: now() });
             db.update('order_items', pi.id, { returned_qty: rq, restocked: restock, discount: money(num(it.discount ?? pi.discount)) });
           });
         } else {
@@ -1359,10 +1384,13 @@ export function createServices(db) {
       const o = db.get('SELECT * FROM orders WHERE id = ?', oid);
       const items = db.all('SELECT * FROM order_items WHERE order_id = ?', oid);
       const warnings = [];
+      if ((shipped(o) || RESERVING.includes(o.status)) && db.get("SELECT 1 FROM order_items i JOIN products p ON p.id=i.product_id WHERE i.order_id=? AND p.sku='WEB-UNMAPPED'", oid)) {
+        throw bad('Select a stocked product for each website request line before confirming.');
+      }
       if (shipped(o) && !o.stock_deducted) {
-        const fg = finishedStockMap();
-        const enough = items.every((it) => (fg.get(it.product_id)?.onHand ?? 0) >= it.qty);
-        if (enough) {
+        const issue = shortage(items, oid);
+        if (issue && !(prev && shipped(prev))) throw issue;
+        if (!issue) {
           for (const it of items) {
             const before = finishedStockMap().get(it.product_id);
             const tid = db.insert('finished_txns', { product_id: it.product_id, date: o.shipped_date || today(), type: 'sale', qty: -it.qty, order_id: oid, notes: `Order ${o.order_no}`, is_demo: o.is_demo, created_at: now() });
@@ -1372,6 +1400,10 @@ export function createServices(db) {
             const uc = line && line.cost !== 0 ? -line.cost / it.qty : before.avgCost;
             db.update('finished_txns', tid, { unit_cost: round(uc, 4), total_cost: money(-uc * it.qty) });
             db.update('order_items', it.id, { unit_cost: round(uc, 4), cost_source: 'actual' });
+            if (it.restocked && it.returned_qty) db.insert('finished_txns', {
+              product_id: it.product_id, date: o.refund_date || today(), type: 'return', qty: it.returned_qty,
+              unit_cost: uc, total_cost: money(uc * it.returned_qty), order_id: oid, notes: 'Reconciled return', created_at: now()
+            });
           }
           db.update('orders', oid, { stock_deducted: 1 });
         } else {
@@ -1380,7 +1412,7 @@ export function createServices(db) {
       }
       if (o.cancelled && o.stock_deducted) {
         for (const it of items) {
-          const back = it.qty - (it.restocked ? it.returned_qty : 0);
+          const back = it.qty - it.returned_qty;
           if (back > 0) db.insert('finished_txns', { product_id: it.product_id, date: today(), type: 'return', qty: back, unit_cost: it.unit_cost, total_cost: money(it.unit_cost * back), order_id: oid, notes: `Cancelled ${o.order_no}`, is_demo: o.is_demo, created_at: now() });
         }
         db.update('orders', oid, { stock_deducted: 0 });
@@ -1388,16 +1420,9 @@ export function createServices(db) {
       if (row.status === 'returned' && prev?.status !== 'returned' && !db.get('SELECT 1 FROM order_items WHERE order_id = ? AND returned_qty > 0', oid)) {
         throw bad('Record which items came back before marking the order as returned.', [{ field: 'status', message: 'Enter the returned quantity on at least one line.' }]);
       }
-      // Confirmed / processing orders hold stock; say so when there is not enough to hold.
       if (RESERVING.includes(o.status) && !o.stock_deducted) {
-        const fg = finishedStockMap(), held = reservedMap(oid);
-        for (const it of items) {
-          const free = (fg.get(it.product_id)?.onHand ?? 0) - (held.get(it.product_id) ?? 0);
-          if (free < it.qty) {
-            const name = db.get('SELECT name FROM products WHERE id = ?', it.product_id).name;
-            warnings.push(`${name}: only ${Math.max(0, free)} of ${it.qty} available to reserve. Record a production batch for the rest before shipping.`);
-          }
-        }
+        const issue = shortage(items, oid);
+        if (issue) throw issue;
       }
       const next = db.get('SELECT * FROM orders WHERE id = ?', oid);
       const calc = computeOrder(orderToCalc(next, db.all('SELECT * FROM order_items WHERE order_id = ?', oid)));
@@ -1414,6 +1439,7 @@ export function createServices(db) {
       if (!o) throw notFound('Order');
       if (o.voided) throw bad('Already voided.');
       db.run('UPDATE finished_txns SET voided = 1 WHERE order_id = ?', id);
+      if (db.get('SELECT product_id FROM finished_txns WHERE voided=0 GROUP BY product_id HAVING SUM(qty)<0')) throw new HttpError(409, 'Voiding would cause negative inventory.');
       db.update('orders', id, { voided: 1, void_reason: reason, stock_deducted: 0, updated_at: now() });
       audit('orders', id, 'void', [{ field: 'voided', before: 0, after: 1 }], reason);
       return orderDetail(id);

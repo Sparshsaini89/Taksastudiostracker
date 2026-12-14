@@ -199,12 +199,12 @@ test('orders: revenue only when recognized, stock + COGS, returns', async () => 
   assert.equal(o.recognized, false, 'created order is not revenue');
   let dash = await get('/api/dashboard');
   assert.equal(dash.actual.revenue, 0);
-  const shippedO = await put(`/api/orders/${o.id}`, { dispatch_status: 'dispatched' });
+  const shippedO = await put(`/api/orders/${o.id}`, { dispatch_status: 'dispatched', shipped_date: '2026-10-12' });
   assert.equal(shippedO.stock_deducted, 1);
   assert.equal(shippedO.items[0].cost_source, 'actual');
   assert.equal(shippedO.items[0].unit_cost, 163.08);
   assert.equal((await get('/api/finished')).find((p) => p.id === state.lamp.id).on_hand, 2);
-  const delivered = await put(`/api/orders/${o.id}`, { delivery_status: 'delivered', payment_status: 'paid', amount_paid: 2598 });
+  const delivered = await put(`/api/orders/${o.id}`, { delivery_status: 'delivered', delivered_date: '2026-10-13', paid_date: '2026-10-13', payment_status: 'paid', amount_paid: 2598 });
   assert.equal(delivered.recognized, true);
   // revenue 2598; COGS 2 × 163.08 = 326.16; selling 561.66; contribution 1710.18
   assert.equal(delivered.financials.contribution, 1710.18);

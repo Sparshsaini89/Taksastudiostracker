@@ -43,8 +43,8 @@ export const pct = (v, dp = 1) => (isNum(v) ? `${numFmt(dp).format(v)}%` : '—'
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const date = (iso) => { if (!iso) return '—'; const [y, m, d] = iso.slice(0, 10).split('-'); return `${Number(d)} ${months[Number(m) - 1]} ${y}`; };
 export const ts = (iso) => (iso ? `${date(iso)} ${new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` : '—');
-export const today = () => new Date().toISOString().slice(0, 10);
-export const daysAgo = (d) => new Date(Date.now() - d * 86400000).toISOString().slice(0, 10);
+export const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+export const daysAgo = (d) => new Date(Date.now() - d * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 export const monthStart = () => `${today().slice(0, 7)}-01`;
 export function esc(v) {
   if (v === null || v === undefined) return '';

@@ -52,7 +52,7 @@ if (cloud) {
   }
 }
 let sync = null;
-const app = createApp({ dataDir, password, trustProxy, onWrite: () => sync?.schedule(), cloudStatus: cloud ? () => sync.status() : null });
+const app = createApp({ dataDir, password, trustProxy, persistWebsite: cloud ? () => sync.flush() : null, onWrite: () => sync?.schedule(), cloudStatus: cloud ? () => sync.status() : null });
 if (cloud) {
   sync = createCloudSync(app.db, cloud, dataDir);
   if (!restored) sync.schedule();

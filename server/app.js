@@ -1,3 +1,4 @@
+import { acceptWebsite, websiteKey } from './website.js';
 // HTTP layer: routing, JSON handling, static files, optional password, security headers.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -18,7 +19,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 // trustProxy: behind a hosting proxy (Render) that sets X-Forwarded-For / X-Forwarded-Proto.
 // onWrite: called after each successful request that may have changed data (cloud sync).
 // cloudStatus: returns the cloud sync state shown in the sidebar, or null when not used.
-export function createApp({ dataDir, dbFile, password = null, trustProxy = false, onWrite = null, cloudStatus = null } = {}) {
+export function createApp({ dataDir, dbFile, password = null, trustProxy = false, onWrite = null, cloudStatus = null, signingKey = websiteKey, persistWebsite = null } = {}) {
   const db = openDb(dbFile || join(dataDir, 'taksa.db'));
   const backupDir = join(dataDir, 'backups');
   const svc = createServices(db);
@@ -209,6 +210,13 @@ export function createApp({ dataDir, dbFile, password = null, trustProxy = false
     const path = decodeURIComponent(url.pathname);
     try {
       if (path === '/healthz') return send(res, 200, { ok: true });
+      if (path === '/api/website' && req.method === 'POST') {
+        const receipt = acceptWebsite(db, svc, await readBody(req, 65536), signingKey);
+        if (receipt.connected) return send(res, 200, receipt);
+        onWrite?.();
+        if (persistWebsite && !(await persistWebsite())) throw new HttpError(503, 'Retry this request.');
+        return send(res, 200, receipt);
+      }
       if (path.startsWith('/api/')) {
         if (password && path !== '/api/login') {
           const t = cookieToken(req);

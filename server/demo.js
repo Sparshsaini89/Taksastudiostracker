@@ -67,7 +67,7 @@ export function seedDemo(svc) {
   const { db } = svc;
   if (demoStatus(db).present) throw new HttpError(409, 'Demo data is already loaded.');
   const demo = { demo: true };
-  const d = (offset) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10);
+  const d = (offset) => new Date(Date.now() - offset * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   return db.tx(() => {
     const sup1 = svc.createEntity('suppliers', { name: 'DEMO Filament Traders', contact_person: 'Sales desk', phone: '+91 00000 00000', email: 'demo-supplier@example.com', notes: 'Demonstration supplier' }, demo);
     const sup2 = svc.createEntity('suppliers', { name: 'DEMO Electricals', notes: 'Demonstration supplier' }, demo);

@@ -16,7 +16,7 @@ export const TABLES = [
 ];
 
 export const now = () => new Date().toISOString();
-export const today = () => new Date().toISOString().slice(0, 10);
+export const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
 function clean(v) {
   if (v === undefined) return null;

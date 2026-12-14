@@ -53,7 +53,7 @@ async function editor(view, existing, query = {}) {
   const [products, channels, settings] = await Promise.all([GET('/api/products'), store.channels(), store.settings()]);
   const byId = (id) => products.find((p) => p.id === Number(id));
   const direct = !existing && query.direct === '1';
-  const locked = !!existing?.stock_deducted && !existing.cancelled;
+  const locked = !!existing && (existing.stock_deducted || ['shipped','delivered','returned'].includes(existing.status));
   const defaultChannel = channels.find((c) => c.kind === 'direct') || channels[0];
   const first = query.product ? byId(query.product) : null;
   const o = existing ? { ...existing, items: existing.items.map((i) => ({ ...i })) } : {
@@ -67,7 +67,7 @@ async function editor(view, existing, query = {}) {
     orderDiscount: o.order_discount, shippingCharged: o.shipping_charged, pricesIncludeTax: !!Number(o.prices_include_tax), taxAmount: o.tax_amount, commission: o.commission, paymentFee: o.payment_fee,
     shippingExpense: o.shipping_expense, packagingExpense: o.packaging_expense, otherExpense: o.other_expense, refundAmount: o.refund_amount, refundTax: o.refund_tax, amountPaid: o.amount_paid, cancelled: o.status === 'cancelled',
   });
-  const money = (k, label, help = '') => `<label class="field">${label}<div class="unit-input"><input type="number" step="0.01" min="0" data-k="${k}" name="${k}" value="${o[k] ?? 0}"><span>₹</span></div>${help ? `<span class="help">${help}</span>` : ''}<span class="err" data-err="${k}"></span></label>`;
+  const money = (k, label, help = '') => `<label class="field">${label}<div class="unit-input"><input type="number" step="0.01" min="0" data-k="${k}" name="${k}" ${locked && k === 'order_discount' ? 'disabled' : ''} value="${o[k] ?? 0}"><span>₹</span></div>${help ? `<span class="help">${help}</span>` : ''}<span class="err" data-err="${k}"></span></label>`;
   const select = (k, label, options) => `<label class="field">${label}<select data-k="${k}" name="${k}">${options.map(([v, l]) => `<option value="${esc(v)}" ${String(o[k]) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><span class="err" data-err="${k}"></span></label>`;
   const statusOptions = Object.entries(ORDER_STATUS).filter(([k]) => !locked || !['pending', 'confirmed', 'processing'].includes(k) || k === o.status);
 
@@ -84,9 +84,10 @@ async function editor(view, existing, query = {}) {
       <div class="card"><h3>Customer</h3><div class="form-grid" style="margin-top:12px">
         <label class="field">Customer name<input data-k="customer_ref" value="${esc(o.customer_ref || '')}"></label>
         <label class="field">Contact (optional)<input data-k="customer_contact" value="${esc(o.customer_contact || '')}" placeholder="Phone, email or address"></label>
-        <label class="field">Order number *<input data-k="order_no" name="order_no" value="${esc(o.order_no)}"><span class="err" data-err="order_no"></span></label>
+        <label class="field">Order number *<input data-k="order_no" name="order_no" ${existing?.order_no.startsWith('WEB-') ? 'readonly' : ''} value="${esc(o.order_no)}"><span class="err" data-err="order_no"></span></label>
         <label class="field">Order date *<input type="date" data-k="date" name="date" value="${esc(o.date)}"></label>
-        ${select('channel_id', 'Sales channel', channels.map((c) => [c.id, c.name]))}
+        ${[['shipped_date','Shipped'],['delivered_date','Delivered'],['paid_date','Paid']].map(([k,label]) => `<label class="field">${label} date<input type="date" data-k="${k}" value="${esc(o[k] || '')}" ${k === 'shipped_date' && existing?.stock_deducted ? 'disabled' : ''}></label>`).join('')}
+        ${select('channel_id' , 'Sales channel', channels.map((c) => [c.id, c.name]))}
       </div></div>
       <div class="card"><div class="card-head"><h3>Products</h3><span class="hint">Choose from the catalogue. Stock shown is what's available now.</span></div>
         <div class="table-wrap"><table class="edit compact"><thead><tr><th>Product</th><th class="num">Qty</th><th class="num">Price / unit</th><th class="num">Discount</th><th class="num">Line total</th>${existing ? '<th class="num">Returned</th>' : ''}<th></th></tr></thead><tbody>
@@ -97,7 +98,7 @@ async function editor(view, existing, query = {}) {
             ${p ? `<div class="muted small">${n(p.available, 0)} available${p.reserved ? ` · ${n(p.reserved, 0)} reserved` : ''}${!locked && p.available < Number(it.qty) ? ' <span class="tag warn">not enough stock</span>' : ''}</div>` : ''}</td>
             <td style="min-width:70px"><input type="number" step="1" min="1" data-i="${i}" data-ik="qty" name="items.${i}.qty" value="${it.qty}" ${locked ? 'disabled' : ''}></td>
             <td style="min-width:100px"><input type="number" step="0.01" min="0" data-i="${i}" data-ik="unit_price" name="items.${i}.unit_price" value="${it.unit_price}" ${locked ? 'disabled' : ''}></td>
-            <td style="min-width:90px"><input type="number" step="0.01" min="0" data-i="${i}" data-ik="discount" value="${it.discount || 0}"></td>
+            <td style="min-width:90px"><input type="number" step="0.01" min="0" data-i="${i}" data-ik="discount" ${locked ? 'disabled' : ''} value="${it.discount || 0}"></td>
             <td class="num">${inr(line)}</td>
             ${existing ? `<td class="num">${it.returned_qty ? `${it.returned_qty}${it.restocked ? ' <span class="muted small">restocked</span>' : ''}` : '—'}</td>` : ''}
             <td>${locked || o.items.length === 1 ? '' : `<button class="icon-btn" data-del="${i}" aria-label="Remove line">✕</button>`}</td></tr>`;
@@ -140,7 +141,7 @@ async function editor(view, existing, query = {}) {
     if (t.dataset.ik === 'product_id') {
       const it = o.items[t.dataset.i], p = byId(t.value);
       it.product_id = Number(t.value);
-      if (p?.price !== null && p?.price !== undefined) it.unit_price = p.price;
+      if (!(existing?.order_no.startsWith('WEB-') && it.unit_price > 0) && p?.price !== null && p?.price !== undefined) it.unit_price = p.price;
       delete it.unit_cost; delete it.cost_source;
       draw();
     }
