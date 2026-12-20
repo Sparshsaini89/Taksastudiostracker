@@ -36,13 +36,19 @@ function resolveProduct(db, svc, sku, name, price) {
   return svc.createProduct({sku:code, name, website_id:sku,availability:'made', status:'active', selling_price:price}).id;
 }
 
-export function acceptWebsite(db, svc, envelope, key) {
+export function signedRequest(envelope, key) {
   const { payload, signature } = envelope || {};
   if (typeof payload !== 'string' || typeof signature !== 'string' ||
       !verify(null, Buffer.from(payload), key, Buffer.from(signature, 'base64'))) {
     throw new HttpError(401, 'Invalid website signature.');
   }
   const data = JSON.parse(payload);
+  if (!Number.isSafeInteger(data.sent) || Math.abs(Date.now()-data.sent)>=300000) throw new HttpError(400,'Expired request.');
+  return data;
+}
+
+export function acceptWebsite(db, svc, envelope, key) {
+  const data = signedRequest(envelope,key);
   if (Array.isArray(data.catalogue) && Number.isSafeInteger(data.sent) && Math.abs(Date.now()-data.sent)<300000) {
     const stock=svc.finishedGoods();
     const catalogue=data.catalogue.map(sku=>{
@@ -61,12 +67,17 @@ export function acceptWebsite(db, svc, envelope, key) {
       !/^WEB-[a-f0-9]{32}$/.test(data.reference) || !Array.isArray(data.lines) || !data.lines.length) {
     throw new HttpError(400, 'Invalid website request.');
   }
+  return saveWebsiteOrder(db,svc,data);
+}
+
+export function saveWebsiteOrder(db,svc,data,online=false) {
   return db.tx(() => {
     const order_no = data.reference;
     if (db.get('SELECT id FROM orders WHERE order_no=?', order_no)) return { reference: order_no };
-    const notes = ['taksastudios.in • Awaiting WhatsApp confirmation'];
+    const notes = [online ? 'Zoho checkout • Awaiting payment' : 'taksastudios.in • Awaiting WhatsApp confirmation'];
     const items = data.lines.map(({sku, name, colour, qty, price}) => {
       let id = data.custom ? null : resolveProduct(db, svc, sku, name, price);
+      if (!id && online) throw new HttpError(409,'Product requires studio confirmation.');
       if (!id) {
         id = db.get("SELECT id FROM products WHERE sku='WEB-UNMAPPED'")?.id ??
           svc.createProduct({sku:'WEB-UNMAPPED', name:'Website request – select product before confirming'}).id;

@@ -781,7 +781,9 @@ export function createServices(db) {
     const lines=db.all(`SELECT o.id AS oid,o.order_no,i.product_id,i.qty,i.colour,i.variant,p.name,p.lead_days
       FROM orders o JOIN order_items i ON o.id=i.order_id JOIN products p ON p.id=i.product_id
       WHERE o.voided=0 AND o.cancelled=0 AND o.stock_deducted=0 AND o.is_test=0
-      AND o.status IN ('confirmed','processing') ORDER BY COALESCE(o.hold_seq,o.id),o.id,i.id`);
+      AND (o.status IN ('confirmed','processing') OR (o.status='pending' AND EXISTS
+        (SELECT 1 FROM zoho_checkouts z WHERE z.order_id=o.id AND z.expires>? AND z.stage IN ('pending','verify'))))
+      ORDER BY COALESCE(o.hold_seq,o.id),o.id,i.id`, Date.now());
     for (const line of lines) {
       const id=line.product_id, used=held.get(id)||0;
       const taken=Math.min(line.qty,Math.max(0,(stock.get(id)?.onHand||0)-used));

@@ -1,4 +1,5 @@
-import { acceptWebsite, websiteKey } from './website.js';
+import { acceptWebsite, signedRequest, websiteKey } from './website.js';
+import { createCheckout } from './zoho.js';
 // HTTP layer: routing, JSON handling, static files, optional password, security headers.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -26,6 +27,12 @@ export function createApp({ dataDir, dbFile, password = null, trustProxy = false
   const an = createAnalytics(svc);
   seedBaseConfig(svc);
   svc.seedFilamentLibrary(COLOUR_SETS);
+  const checkout=createCheckout({db,svc,persist:async()=>{
+    onWrite?.();
+    if(persistWebsite && !(await persistWebsite()))throw new HttpError(503,'Save pending.');
+  }});
+  const processPayments=()=>checkout?.tick().catch(()=>console.error('Zoho worker unavailable'));
+  const paymentTimer=checkout?setInterval(processPayments,30000).unref():null;
 
   const sessions = new Set();
   const pwHash = password ? createHash('sha256').update(password).digest() : null;
@@ -197,11 +204,12 @@ export function createApp({ dataDir, dbFile, password = null, trustProxy = false
     res.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     if (isHttps(res.req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   }
-  function readBody(req, limit) {
+  function readBody(req, limit, raw=false) {
     return new Promise((resolve, reject) => {
       let size = 0; const chunks = [];
       req.on('data', (c) => { size += c.length; if (size > limit) { reject(new HttpError(413, 'Request too large')); req.destroy(); } else chunks.push(c); });
       req.on('end', () => {
+        if(raw)return resolve(Buffer.concat(chunks));
         if (!chunks.length) return resolve({});
         try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(new HttpError(400, 'Request body is not valid JSON')); }
       });
@@ -216,6 +224,18 @@ export function createApp({ dataDir, dbFile, password = null, trustProxy = false
     const path = decodeURIComponent(url.pathname);
     try {
       if (path === '/healthz') return send(res, 200, { ok: true });
+      if(path==='/api/zoho' && req.method==='POST'){
+        const data=signedRequest(await readBody(req,65536),signingKey);
+        if(!checkout)return send(res,503,{enabled:false});
+        return send(res,200,await checkout.handle(data));
+      }
+      if(path==='/api/zoho-webhook' && req.method==='POST'){
+        if(!checkout)throw new HttpError(503,'Checkout disabled.');
+        await checkout.webhook(await readBody(req,131072,true),req.headers['x-zoho-webhook-signature']);
+        send(res,200,{ok:true});
+        setImmediate(processPayments);
+        return;
+      }
       if (path === '/api/website' && req.method === 'POST') {
         const receipt = acceptWebsite(db, svc, await readBody(req, 65536), signingKey);
         if (receipt.connected || receipt.catalogue) return send(res, 200, receipt);
@@ -296,5 +316,5 @@ export function createApp({ dataDir, dbFile, password = null, trustProxy = false
   }
 
   const server = createServer((req, res) => { handle(req, res); });
-  return { server, db, svc, an, close: () => { server.close(); db.close(); } };
+  return { server, db, svc, an, close: () => { clearInterval(paymentTimer); server.close(); db.close(); } };
 }

@@ -32,10 +32,11 @@ test('signed intake survives lost cloud acknowledgement, duplicates and subseque
   };
   const data={reference:'WEB-'+'a'.repeat(32),lines:[{name:'Moon',sku:'moon-lamp',qty:2,price:500,colour:'Red'}]};
   assert.equal(await send(data,false),401);
+  assert.equal(await send(data),409);
+  add(3);
   assert.equal(await send(data),503);
   saved=true;
   assert.equal(await send(data),200);
-  add(3);
   assert.equal(stock().reserved,0);
   const id=db.get('SELECT id FROM orders').id;
   assert.equal(svc.orderDetail(id).status,'pending');
@@ -45,7 +46,7 @@ test('signed intake survives lost cloud acknowledgement, duplicates and subseque
   assert.equal(db.get('SELECT count(*) n FROM orders').n,1);
   assert.equal(await send({...data,reference:'WEB-'+'b'.repeat(32),custom:true,lines:[{name:'Custom',sku:'custom',qty:1,price:0}]}),200);
   assert.throws(()=>svc.saveOrder({status:'confirmed'},db.get('SELECT max(id) id FROM orders').id),/select a stocked/i);
-  const star=svc.createProduct({sku:'STAR-LAMP-IRG',name:'Star Lamp',status:'active'});
+  const star=svc.createProduct({sku:'STAR-LAMP-IRG',name:'Star Lamp',status:'active',availability:'made'});
   const lines=[{sku:'arc',name:'Star Lamp',price:1499,qty:1},{sku:'cassette',name:'Cassette Card Holder',price:899,qty:1}];
   assert.equal(await send({reference:'WEB-'+'c'.repeat(32),lines}),200);
   const last=svc.orderDetail(db.get('SELECT max(id) id FROM orders').id);

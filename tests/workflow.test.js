@@ -203,7 +203,8 @@ test('a version-1 database is upgraded in place, with a copy taken first', async
 
   const v2 = createApp({ dataDir: dir });
   const ver = v2.db.get('PRAGMA user_version').user_version;
-  assert.equal(ver, 2);
+  assert.equal(ver, 4);
+  assert.ok(v2.db.columns('zoho_checkouts').includes('session_id'));
   const orders = Object.fromEntries(v2.db.all('SELECT order_no, status, delivered_date, paid_date FROM orders').map((o) => [o.order_no, o]));
   assert.equal(orders['V1-A'].status, 'delivered');
   assert.equal(orders['V1-A'].delivered_date, '2026-02-01');
@@ -216,7 +217,7 @@ test('a version-1 database is upgraded in place, with a copy taken first', async
   assert.equal(v2.db.get('SELECT name FROM printers').name, 'Old printer', 'machine record intact');
   assert.ok(v2.db.all('PRAGMA table_info(materials)').some((c) => c.name === 'colour_id'), 'materials gain a colour link');
   assert.ok(v2.db.get('SELECT COUNT(*) AS n FROM filament_colours').n > 100, 'colour library seeded');
-  assert.ok(readdirSync(join(dir, 'backups')).some((f) => f.startsWith('taksa-before-v2-')), 'copy taken before upgrading');
+  assert.ok(readdirSync(join(dir, 'backups')).some((f) => f.startsWith('taksa-before-v4-')), 'copy taken before upgrading');
   v2.db.close();
   // Opening again does not migrate (or copy) twice.
   const again = createApp({ dataDir: dir });

@@ -347,6 +347,19 @@ CREATE TABLE IF NOT EXISTS orders (
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS zoho_checkouts (
+  order_id INTEGER PRIMARY KEY REFERENCES orders(id),
+  reference TEXT NOT NULL UNIQUE,
+  snapshot TEXT NOT NULL,
+  expires INTEGER NOT NULL,
+  session_id TEXT UNIQUE,
+  checkout_url TEXT,
+  payment_id TEXT UNIQUE,
+  stage TEXT NOT NULL DEFAULT 'pending',
+  contact_id TEXT, invoice_id TEXT UNIQUE, invoice_number TEXT,
+  next_check INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS order_items (
   colour TEXT,
   variant TEXT,

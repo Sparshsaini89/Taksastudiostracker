@@ -5,14 +5,14 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 // Tables in dependency order (parents first). Used by backup/restore and demo removal.
 export const TABLES = [
   'settings', 'suppliers', 'printers', 'machine_events', 'tariffs', 'filament_colours', 'materials', 'material_prices',
   'cost_categories', 'sales_channels', 'products', 'product_images', 'product_revisions', 'cost_sheets',
   'production_batches', 'batch_items', 'batch_materials', 'inventory_txns', 'orders', 'order_items',
-  'finished_txns', 'expenses', 'scenarios', 'audit_log', 'backup_log',
+  'finished_txns', 'expenses', 'scenarios', 'audit_log', 'backup_log', 'zoho_checkouts',
 ];
 
 export const now = () => new Date().toISOString();
